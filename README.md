@@ -10,3 +10,13 @@ About 40% of hourly reports from U.S. airport stations are missing sea-level pre
 - **Linear benchmark:** ridge regression
 - **Primary method:** random forest
 - **Second method:** gradient boosting (XGBoost)
+
+## Files
+
+| File | Description |
+|---|---|
+| `DA352_FinalProject.qmd` | Quarto source: the full report with all code |
+| `DA352_FinalProject.html` | Rendered report |
+| `R/01_download_data.R` | Downloads and cleans the NOAA data |
+| `data/noaa_conus_2025_dev.csv.gz` | 150 development stations (Jan–Aug 2025) |
+| `data/noaa_conus_2025_test.csv.gz` | 80 separately sampled test stations (used once, for the final evaluation) |

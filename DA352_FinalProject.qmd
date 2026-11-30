@@ -257,3 +257,43 @@ oof$`IDW interpolation`   <- cv_oof(function(train, new) new$idw_slp)
 ```
 
 **Why the models predict a correction instead of the raw pressure.** All three models below predict the *difference* between the station's SLP and the IDW interpolation, and their final estimate is IDW + predicted correction. That gives each model the strong spatial baseline for free and asks it to learn only *what the station's own weather says about how it differs from its neighbors*. It also protects the tree models: a tree's prediction is an average of training targets, so it cannot predict a pressure lower than any it has seen. A correction, however, can be added to an interpolated value that is itself extreme.
+
+## 5. Primary modeling approach
+
+**Linear benchmark: ridge regression.** Before the tree ensembles, I fit a ridge regression to the same target. Ridge is a linear model with an L2 penalty that shrinks coefficients toward zero. It suits these features because several are strongly correlated (temperature, dew point and dew-point depression; the neighbor summaries), which makes ordinary least squares coefficients unstable. Its key assumption is that the correction is a *linear, additive* function of the features. Features are standardized inside `glmnet` using the training rows only, and the penalty λ is chosen by an inner station-grouped CV within each training fold.
+
+```{r}
+#| label: ridge
+#| code-summary: "Ridge regression (λ chosen by inner station-grouped CV inside each training fold)"
+fit_ridge <- function(train) {
+  inner <- as.integer(factor(train$station)) %% 5 + 1
+  cv.glmnet(as.matrix(train[, ..FEATURES]), train$slp_resid, alpha = 0, foldid = inner)
+}
+oof$`Ridge regression` <- cv_oof(function(train, new) {
+  fit <- fit_ridge(train)
+  new$idw_slp + as.numeric(predict(fit, as.matrix(new[, ..FEATURES]), s = "lambda.min"))
+})
+```
+
+**Primary method: random forest.** The physical relationships here are nonlinear and full of interactions. How a station differs from its neighbors depends on terrain and elevation (high-elevation stations' SLP comes from a reduction formula that is sensitive to temperature), on whether the air is cold and stable or warm and well-mixed, and on how far away and how consistent the neighbors are. A random forest averages many deep regression trees, each grown on a bootstrap sample of rows, with each split considering only a random subset of `mtry` features. Trees capture nonlinearities and interactions automatically, and averaging many decorrelated trees cancels much of their individual variance. Forests need little preprocessing and are hard to overfit badly, which makes them a strong default for tabular data like this.
+
+*Assumptions and limitations.* The forest assumes that new stations resemble the training stations. Its predictions are averages of training targets, so it shrinks unusual corrections toward the middle and cannot extrapolate. It is also harder to interpret than a linear model.
+
+*Tuning.* I tune `mtry` (features tried per split; smaller values decorrelate the trees) and `min.node.size` (minimum leaf size; larger values smooth the predictions), using 300 trees.
+
+```{r}
+#| label: rf-tuning
+#| code-summary: "Random forest: station-grouped CV grid search"
+rf_grid <- CJ(mtry = c(4, 8, 14), min.node.size = c(5, 50))
+rf_fit <- function(train, mtry, min.node.size, num.trees = 300, importance = "none")
+  ranger(x = train[, ..FEATURES], y = train$slp_resid, num.trees = num.trees, mtry = mtry,
+         min.node.size = min.node.size, importance = importance,
+         num.threads = N_THREADS, seed = 352)
+rf_oof <- lapply(seq_len(nrow(rf_grid)), function(i) cv_oof(function(train, new) {
+  fit <- rf_fit(train, rf_grid$mtry[i], rf_grid$min.node.size[i])
+  new$idw_slp + predict(fit, new[, ..FEATURES])$predictions
+}))
+rf_grid[, cv_rmse := sapply(rf_oof, function(p) rmse(valid_y, p))]
+rf_best_i <- which.min(rf_grid$cv_rmse); rf_best <- rf_grid[rf_best_i]
+oof$`Random forest` <- rf_oof[[rf_best_i]]
+```

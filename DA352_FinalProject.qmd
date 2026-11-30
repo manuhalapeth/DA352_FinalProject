@@ -460,3 +460,111 @@ gain_test <- 1 - sel$RMSE / idw_test$RMSE
 - With only `r uniqueN(test$station)` test stations, a handful of difficult stations strongly influence the totals (Section 9).
 
 On the test data, ridge, random forest and boosting are within `r fmt(diff(range(test_table[Model %in% c("Ridge regression", "Random forest", "Gradient boosting"), RMSE])), 2)` hPa of each other. **On truly unseen stations the three correction models are practically tied**, and none is clearly better than interpolation.
+
+## 9. Error analysis and uncertainty/calibration where appropriate
+
+```{r}
+#| label: fig-errors
+#| fig-cap: "Left: observed vs predicted SLP for the test stations. Right: mean error (observed − predicted) within deciles of observed SLP; positive = the model predicts too low."
+#| fig-height: 3.4
+test[, obs_decile := cut(slp_hpa, quantile(slp_hpa, 0:10 / 10), include.lowest = TRUE, labels = FALSE)]
+by_decile <- test[, .(obs = mean(slp_hpa), bias = mean(resid), idw_bias = mean(idw_resid)), by = obs_decile][order(obs_decile)]
+p1 <- ggplot(test, aes(slp_hpa, pred)) + geom_point(alpha = 0.12, size = 0.6, color = BLUE) +
+  geom_abline(linetype = 2) + coord_equal() + labs(x = "Observed SLP (hPa)", y = "Predicted SLP (hPa)")
+p2 <- ggplot(melt(by_decile, id.vars = c("obs_decile", "obs"), variable.name = "m"), aes(obs, value, color = m)) +
+  geom_hline(yintercept = 0, color = "grey50") + geom_line() + geom_point() +
+  scale_color_manual(values = c(bias = BLUE, idw_bias = "grey55"), labels = c(best_model, "IDW"), name = NULL) +
+  labs(x = "Observed SLP (decile mean, hPa)", y = "Mean error (hPa)") + theme(legend.position = "bottom")
+p1 + p2
+```
+
+```{r}
+#| label: fig-stations
+#| fig-cap: "Test RMSE per station (selected model) against elevation and against distance to the nearest network station."
+#| fig-height: 3.2
+st_err <- test[, .(rmse = sqrt(mean(resid^2)), idw_rmse = sqrt(mean(idw_resid^2)), bias = mean(resid), n = .N,
+                   elev_m = elev_m[1], nn1_dist_km = median(nn1_dist_km), name = name[1], state = state[1]), by = station]
+q1 <- ggplot(st_err, aes(elev_m, rmse)) + geom_point(color = BLUE, size = 2) +
+  labs(x = "Station elevation (m)", y = "Station RMSE (hPa)")
+q2 <- ggplot(st_err, aes(nn1_dist_km, rmse)) + geom_point(color = BLUE, size = 2) +
+  labs(x = "Distance to nearest network station (km)", y = NULL)
+q1 + q2
+```
+
+```{r}
+#| label: tbl-worst-stations
+#| code-summary: "Stations with the largest errors"
+worst <- st_err[order(-rmse)][1:6, .(Station = paste0(tools::toTitleCase(tolower(substr(name, 1, 28))), ", ", state),
+  `Elevation (m)` = fmt(elev_m, 0), `Nearest neighbor (km)` = fmt(nn1_dist_km, 0),
+  `RMSE` = fmt(rmse), `IDW RMSE` = fmt(idw_rmse), `Mean error` = fmt(bias))]
+knitr::kable(worst, caption = "Test stations with the highest RMSE (selected model vs IDW baseline, hPa)")
+```
+
+```{r}
+#| label: tbl-largest
+#| code-summary: "The largest individual test errors"
+largest <- test[order(-abs(resid))][1:8, .(
+  Station = paste0(tools::toTitleCase(tolower(substr(name, 1, 24))), ", ", state),
+  `Time (UTC)` = format(time_utc, "%b %d %H:%M"), Observed = fmt(slp_hpa, 1), Predicted = fmt(pred, 1),
+  Error = fmt(resid, 1), `IDW error` = fmt(idw_resid, 1), `Neighbor spread` = fmt(nb_sd, 1))]
+knitr::kable(largest, caption = "Largest absolute errors on the test set (hPa)")
+```
+
+```{r}
+#| label: errors-groups
+#| code-summary: "Error by month, by distance band, by elevation band; calibration"
+by_month <- test[, .(rmse = rmse(slp_hpa, pred), idw = rmse(slp_hpa, idw_slp)), by = .(m = month(time_utc))][order(m)]
+by_month[, month := month.abb[m]]
+test[, dist_band := cut(nn1_dist_km, c(0, 100, 200, Inf), labels = c("< 100 km", "100–200 km", "> 200 km"))]
+test[, elev_band := cut(elev_m, c(-Inf, 500, 1000, Inf), labels = c("< 500 m", "500–1000 m", "> 1000 m"))]
+group_err <- rbind(
+  test[, .(Group = "Nearest neighbor", Band = dist_band, station, resid, idw_resid)],
+  test[, .(Group = "Elevation", Band = elev_band, station, resid, idw_resid)])[
+  , .(Stations = uniqueN(station), `Station-hours` = .N, `RMSE (selected)` = fmt(sqrt(mean(resid^2))),
+      `RMSE (IDW)` = fmt(sqrt(mean(idw_resid^2)))), keyby = .(Group, Band)]
+knitr::kable(group_err, caption = "Test error by distance to the nearest network station and by elevation (hPa)")
+bands <- rbind(test[, .(band = as.character(dist_band), resid, idw_resid)],
+               test[, .(band = as.character(elev_band), resid, idw_resid)])[
+  , .(sel = sqrt(mean(resid^2)), idw = sqrt(mean(idw_resid^2))), by = band]
+band_sel <- setNames(bands$sel, bands$band); band_idw <- setNames(bands$idw, bands$band)
+winter_rmse <- test[month(time_utc) %in% 1:2, rmse(slp_hpa, pred)]
+summer_rmse <- test[month(time_utc) %in% 7:8, rmse(slp_hpa, pred)]
+
+test[, pred_decile := cut(pred, quantile(pred, 0:10 / 10), include.lowest = TRUE, labels = FALSE)]
+calib <- test[, .(pred = mean(pred), obs = mean(slp_hpa)), by = pred_decile]
+```
+
+```{r}
+#| label: fig-calibration
+#| fig-cap: "Calibration: mean observed vs mean predicted SLP within deciles of the prediction (test set). Points on the dashed line mean predictions are right on average."
+#| fig-height: 3
+#| fig-width: 4
+ggplot(calib, aes(pred, obs)) + geom_abline(linetype = 2, color = "grey50") +
+  geom_point(color = BLUE, size = 2) + geom_line(color = BLUE) + coord_equal() +
+  labs(x = "Mean predicted (hPa)", y = "Mean observed (hPa)")
+```
+
+**Prediction intervals.** A gap-filled value is more useful with an honest range. I build **split-conformal 90% prediction intervals**. The out-of-fold residuals of the selected model from the development CV were each computed at a station the model had not seen, so they are an honest sample of new-station errors. Their 90th percentile *q* is the interval half-width: estimate ± *q*. If the test stations resemble the development stations, about 90% of test observations should fall inside. I also check whether coverage holds **station by station**, which a single overall number can hide.
+
+```{r}
+#| label: conformal
+#| code-summary: "Split-conformal 90% intervals from out-of-fold (new-station) residuals"
+oof_abs <- abs(valid_y - oof[[best_model]])
+q90 <- sort(oof_abs)[ceiling(0.9 * (length(oof_abs) + 1))]
+test[, covered := abs(resid) <= q90]
+coverage_overall <- mean(test$covered)
+coverage_station <- test[, .(coverage = mean(covered)), by = station]
+n_low_cov <- sum(coverage_station$coverage < 0.8)
+med_cov <- median(coverage_station$coverage)
+min_cov <- min(coverage_station$coverage)
+```
+
+**What the error analysis shows.**
+
+- **Calibration is good on average.** Across deciles of the prediction, mean observed and mean predicted SLP agree within a few tenths of a hPa. Like any regression toward the mean, the model is slightly too high for the deepest lows (mean error `r fmt(by_decile$bias[1])` hPa in the lowest decile) and slightly too low for the strongest highs (`r fmt(by_decile$bias[10])` hPa). It shrinks these extremes *less* than IDW does (`r fmt(by_decile$idw_bias[1])` and `r fmt(by_decile$idw_bias[10])` hPa), so the correction is most useful in the tails, where storms are.
+- **Distance to the network dominates.** RMSE is `r fmt(band_sel[["< 100 km"]])` hPa when the nearest reporting station is within 100 km, `r fmt(band_sel[["100–200 km"]])` hPa at 100–200 km, and `r fmt(band_sel[["> 200 km"]])` hPa beyond 200 km. The model barely changes this pattern, because no local weather report can make up for missing neighbors.
+- **High-elevation stations are much harder.** RMSE is `r fmt(band_sel[["< 500 m"]])` hPa below 500 m but `r fmt(band_sel[["> 1000 m"]])` hPa above 1,000 m. The correction helps at low stations (IDW: `r fmt(band_idw[["< 500 m"]])` hPa) but not at high ones (IDW: `r fmt(band_idw[["> 1000 m"]])` hPa). At a mountain station, "sea-level" pressure is not measured but *calculated*, by extrapolating through an imaginary column of air down to sea level using the current temperature. In very cold or very hot air that calculation is unstable and differs from station to station, so neighbors are a poor guide.
+- **The largest single errors are winter storms and cold outbreaks.** Northern Maine in mid-February (a deep low near 983 hPa, with the nearest network station more than 500 km away) and Glacier Park, Montana, in early February, during an arctic outbreak when the five neighbors disagreed with each other by about 14 hPa (`nb_sd`). Errors are larger in January–February (RMSE `r fmt(winter_rmse)` hPa) than in July–August (`r fmt(summer_rmse)` hPa), because winter pressure systems are stronger and move faster, creating steeper differences between stations.
+- **Some stations have a systematic offset.** For example, Nellis AFB (Nevada) has a mean error of about −3.5 hPa even though a network station is only 15 km away. A consistent offset like this probably reflects a station-specific pressure-reduction practice. A model cannot learn a station's personal offset if it has never seen the station, which is the main reason the correction transfers poorly to new stations.
+
+**Uncertainty.** The conformal 90% interval is ±`r fmt(q90)` hPa. Overall test coverage is `r pct(coverage_overall)`, a little below the 90% target, and **very uneven across stations**: the median station is covered `r pct(med_cov)` of the time, but `r n_low_cov` of `r uniqueN(test$station)` stations fall below 80% (the worst, `r pct(min_cov)`). The conformal guarantee assumes new errors are exchangeable with the calibration errors, and at the station level they are not. Remote, high-elevation and offset stations need much wider intervals than well-networked low-elevation ones. A better approach would calibrate intervals separately by distance and elevation band (*Mondrian* conformal prediction), so that a user at a mountain station gets an honestly wide range.

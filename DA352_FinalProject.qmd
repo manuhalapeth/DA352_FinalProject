@@ -568,3 +568,51 @@ min_cov <- min(coverage_station$coverage)
 - **Some stations have a systematic offset.** For example, Nellis AFB (Nevada) has a mean error of about −3.5 hPa even though a network station is only 15 km away. A consistent offset like this probably reflects a station-specific pressure-reduction practice. A model cannot learn a station's personal offset if it has never seen the station, which is the main reason the correction transfers poorly to new stations.
 
 **Uncertainty.** The conformal 90% interval is ±`r fmt(q90)` hPa. Overall test coverage is `r pct(coverage_overall)`, a little below the 90% target, and **very uneven across stations**: the median station is covered `r pct(med_cov)` of the time, but `r n_low_cov` of `r uniqueN(test$station)` stations fall below 80% (the worst, `r pct(min_cov)`). The conformal guarantee assumes new errors are exchangeable with the calibration errors, and at the station level they are not. Remote, high-elevation and offset stations need much wider intervals than well-networked low-elevation ones. A better approach would calibrate intervals separately by distance and elevation band (*Mondrian* conformal prediction), so that a user at a mountain station gets an honestly wide range.
+
+## 10. Interpretation
+
+```{r}
+#| label: fig-importance
+#| fig-cap: "Permutation importance in the final random forest: how much the out-of-bag error of the correction grows when one feature is shuffled."
+#| fig-height: 3.4
+imp <- data.table(feature = names(rf_final$variable.importance), importance = rf_final$variable.importance)
+imp[, kind := fifelse(feature %in% NB_FEATURES, "Neighbor pressure", "Station's own report")]
+ggplot(imp, aes(importance, reorder(feature, importance), fill = kind)) + geom_col() +
+  scale_fill_manual(values = c("Neighbor pressure" = "grey60", "Station's own report" = BLUE), name = NULL) +
+  labs(x = "Increase in OOB MSE when shuffled (hPa²)", y = NULL) + theme(legend.position = "bottom")
+```
+
+```{r}
+#| label: fig-pdp
+#| fig-cap: "Partial dependence: the average predicted correction (station SLP minus IDW interpolation) as one feature is varied, holding the others at their observed values (selected model, 2,000 development rows)."
+#| fig-height: 3
+predict_correction <- function(newdata) {
+  if (best_model == "Gradient boosting") predict(gb_final, dmat(newdata, FALSE))
+  else if (best_model == "Random forest") predict(rf_final, newdata[, ..FEATURES])$predictions
+  else as.numeric(predict(ridge_final, as.matrix(newdata[, ..FEATURES]), s = "lambda.min"))
+}
+pdp_rows <- train_all[sample(.N, 2000)]
+pdp <- function(feature) {
+  grid <- unique(quantile(train_all[[feature]], seq(0.02, 0.98, length.out = 20)))
+  rbindlist(lapply(grid, function(v) {
+    tmp <- copy(pdp_rows); set(tmp, j = feature, value = v)
+    if (feature %in% c("temp_c", "dewpt_c")) tmp[, dewpt_dep := temp_c - dewpt_c]
+    data.table(feature = feature, x = v, yhat = mean(predict_correction(tmp)))
+  }))
+}
+own_top <- head(imp[kind == "Station's own report"][order(-importance), feature], 3)
+pd <- rbindlist(lapply(own_top, pdp))
+ggplot(pd, aes(x, yhat)) + geom_hline(yintercept = 0, color = "grey70") +
+  geom_line(color = BLUE, linewidth = 1) + facet_wrap(~ feature, scales = "free_x") +
+  labs(x = NULL, y = "Avg. predicted correction (hPa)")
+```
+
+**What the model learned.** Two layers of the model need to be interpreted separately:
+
+1. **Neighbor pressure is the backbone.** Spatial interpolation alone explains about `r pct(cv_table[Model == "IDW interpolation", R2])` of the variation in SLP. The correction model only adjusts this value.
+2. **The correction depends mostly on *where* the station is, not on its weather.** In the random forest's permutation importance, the most important features for the correction are the distance to the nearest neighbor, elevation, longitude and latitude. The partial-dependence plots for the selected boosting model show a clear latitude pattern: on average the model raises the interpolated value by about `r fmt(pd[feature == "lat", yhat][1])` hPa at the southern edge of the U.S. and lowers it by about `r fmt(abs(tail(pd[feature == "lat", yhat], 1)))` hPa in the north. In other words, it learned *systematic regional biases of interpolation* (e.g. where the network geometry tends to place neighbors on one side). The elevation curve is irregular above about 700 m, because few training stations lie there, so that part of the curve should not be trusted.
+3. **The station's own weather adds a little.** The north–south wind component (`wind_v`), dew-point depression and temperature have modest importance. A physical reading is consistent with this. In the Northern Hemisphere, wind blows roughly along isobars with low pressure on its left (Buys Ballot's law), so local wind direction carries some information about which side of the station pressure is higher. Temperature and humidity relate to the air mass and to the reduction to sea level.
+
+**What it does not mean.** These are *predictive associations*, not causal effects. The model does not show that wind or latitude "causes" a station's pressure to differ from its neighbors. It shows that, in this network and period, these features help predict the difference. Permutation importance is also affected by correlated features (latitude, temperature and day of year share information), so importance is spread across them.
+
+**Is it useful?** As a gap-filler, the full approach (interpolation + correction) is accurate to about 1–2 hPa at typical stations. Nearly all of that accuracy comes from the neighbors. The machine-learning correction lowered pooled test RMSE by only `r pct(gain_test, 1)`, an amount within the range of chance across stations. Its clearest benefits are at low-elevation stations and in the tails of the pressure distribution, where it shrinks predictions less than interpolation does.

@@ -45,3 +45,16 @@ rmarkdown::render("DA352_FinalProject.qmd", rmarkdown::html_document(toc = TRUE,
 ```
 
 All randomness is seeded (352).
+
+## Main results (separately sampled test stations)
+
+| Model | Test RMSE (hPa) | Test MAE (hPa) | Test R² |
+|---|---|---|---|
+| Overall mean | 6.89 | 5.06 | 0.00 |
+| Nearest station | 2.48 | 1.55 | 0.870 |
+| IDW interpolation | 2.13 | 1.35 | 0.904 |
+| Ridge regression | 2.09 | 1.33 | 0.907 |
+| Random forest | 2.10 | 1.33 | 0.907 |
+| **Gradient boosting (selected by CV)** | **2.08** | **1.33** | **0.909** |
+
+Almost all of the accuracy comes from neighboring stations' pressure. In station-grouped cross-validation, gradient boosting improved on IDW by 11%. On new stations the gain was 2.4%, with a bootstrap interval that includes zero, so the report recommends plain IDW interpolation with station-aware uncertainty intervals for gap-filling climate records.

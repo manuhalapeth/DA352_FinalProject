@@ -42,3 +42,18 @@ cat("Candidate stations:", nrow(candidates), "\n")
 dev_stations  <- candidates[sample(.N, N_DEV)]
 remaining     <- candidates[!station %in% dev_stations$station]
 test_stations <- remaining[sample(.N, N_TEST)]          # disjoint from development
+
+# ---- 2. Download helpers -------------------------------------------------------
+download_stations <- function(ids) {
+  urls  <- sprintf("https://noaa-global-hourly-pds.s3.amazonaws.com/%d/%s.csv", YEAR, ids)
+  files <- file.path("data/raw", paste0(ids, ".csv"))
+  for (attempt in 1:3) {                       # small batches; retry failures
+    todo <- which(!file.exists(files))
+    for (batch in split(todo, ceiling(seq_along(todo) / 10))) {
+      res <- curl::multi_download(urls[batch], files[batch], progress = FALSE, timeout = 300)
+      bad <- res$destfile[!res$success | res$status_code != 200]
+      invisible(file.remove(bad[file.exists(bad)]))
+    }
+  }
+  files[file.exists(files)]
+}

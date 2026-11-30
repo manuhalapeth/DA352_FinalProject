@@ -180,3 +180,62 @@ ggplot(model_rows, aes(slp_hpa)) + geom_histogram(binwidth = 1, fill = BLUE, col
 ```
 
 SLP in the development sample has mean `r fmt(mean(model_rows$slp_hpa), 1)` hPa and standard deviation `r fmt(sd(model_rows$slp_hpa), 1)` hPa, with a longer left tail (deep low-pressure systems).
+
+## 3. Validation/evaluation design
+
+The deployment question is: *how accurately can we estimate pressure at a station the model has never seen, using its own report and its neighbors' pressures?* The evaluation is built around **stations**, because stations are the unit we need to generalize to.
+
+**Final test set (untouched until Section 8).** A separate random sample of 80 stations, disjoint from the development stations, was drawn and downloaded into its own file. It is opened only once, after the final model has been chosen. For test stations, the neighbor features are computed from the development network only, exactly as they would be for a new station in practice.
+
+**Model selection: 5-fold cross-validation grouped by station** on the development data. Each fold holds out about one fifth of the reporting stations. The held-out stations' rows are predicted by a model trained on the other stations, and **their neighbor features are computed only from the training stations of that fold.** Ordinary random K-fold would put hours from the same station in both training and validation; a station's pressure, elevation and location are highly correlated across hours, so the validation error would be too optimistic for new stations. For the same reason, a held-out station must never act as a "neighbor" for training in its own fold.
+
+**Leakage safeguards.**
+
+1. Everything that is learned from data is learned inside the training folds only: baseline means, ridge standardization and penalty, tree structures, and the number of boosting rounds.
+2. Neighbor features never use the target station's own pressure.
+3. In each fold, the neighbor network contains only that fold's training stations.
+4. No station-level summaries of the target are used as features.
+
+**A note on an earlier design (for transparency).** My first design held out stations *and* time: train on January–June, test on July–August, using only the station's own report (no neighbor pressures, no day of year). On its test data, every model was worse than predicting the average. The models had learned mostly from winter data that cold air goes with high pressure, and that relationship does not carry over to summer. That result led me to two changes. First, I reframed the problem around how SLP would actually be filled in: neighbors' same-hour pressures are available. Second, because I had looked at that test set, I discarded it and **drew a completely new set of test stations** for the final evaluation reported here.
+
+```{r}
+#| label: folds
+#| code-summary: "Station-grouped folds; neighbor features computed separately inside each fold"
+K <- 5
+rep_stations <- sort(unique(model_rows$station))
+fold_of <- setNames(sample(rep(1:K, length.out = length(rep_stations))), rep_stations)
+model_rows[, fold := fold_of[station]]
+
+# Build each fold's training and validation tables once; every model reuses them.
+fold_data <- lapply(1:K, function(k) {
+  train_st <- rep_stations[fold_of != k]
+  network  <- dev_all[station %in% train_st]
+  list(train = add_neighbors(model_rows[fold != k], network),
+       valid = add_neighbors(model_rows[fold == k], network))
+})
+valid_y <- unlist(lapply(fold_data, function(f) f$valid$slp_hpa))
+
+# Helper: out-of-fold predictions for any fit-and-predict function
+cv_oof <- function(fit_predict) unlist(lapply(fold_data, function(f) fit_predict(f$train, f$valid)))
+```
+
+```{r}
+#| label: fig-map
+#| fig-cap: "Stations. Development stations that report SLP form the neighbor network and the training data; test stations are a separate random sample used once for the final evaluation; grey stations never report SLP."
+#| fig-height: 3.4
+test_meta <- station_table(read_obs("data/noaa_conus_2025_test.csv.gz"))[, .(station, lat, lon, reports_slp)]
+map_pts <- rbind(stations[, .(lat, lon, role = fifelse(reports_slp, "Development (reports SLP)", "Does not report SLP"))],
+                 test_meta[reports_slp == TRUE, .(lat, lon, role = "Test station")])
+us <- map_data("state")
+ggplot() +
+  geom_polygon(data = us, aes(long, lat, group = group), fill = "grey96", color = "grey80", linewidth = 0.2) +
+  geom_point(data = map_pts, aes(lon, lat, color = role, shape = role), size = 1.8) +
+  scale_color_manual(values = c("Development (reports SLP)" = BLUE, "Test station" = ORANGE,
+                                "Does not report SLP" = "grey65"), name = NULL) +
+  scale_shape_manual(values = c(16, 1, 17), name = NULL) +
+  coord_quickmap() + theme_void() + theme(legend.position = "bottom")
+```
+
+(Only the test stations' *coordinates* and whether they report SLP are read for this map. None of their observations are used before Section 8.)
+
+**Metric.** The main metric is **root mean squared error (RMSE, in hPa)**. It weights large misses heavily, and large misses (around strong storms) are the ones that matter most. I also report **mean absolute error (MAE)**, the typical miss, and **R²**, the share of variance explained. For scale, weather maps draw isobars every 4 hPa, the WMO considers about 0.5–1 hPa acceptable for operational pressure measurements, and aviation altimeter settings need accuracy better than 1 hPa.

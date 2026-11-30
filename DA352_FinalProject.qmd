@@ -673,3 +673,7 @@ I used NOAA's public hourly weather archive for 2025, about 230 randomly sampled
 The baseline was plain spatial interpolation from the five nearest stations. Ridge regression, a random forest and gradient boosting each learned a correction to that interpolation. Boosting won in cross-validation, but on the new test stations all three were nearly tied, with an RMSE of about 2 hPa, and not reliably better than plain interpolation. The error analysis showed why: errors depend mostly on how far the nearest reporting station is and on elevation, and some stations have systematic offsets that a model can't learn without seeing them.
 
 So I recommended the simpler method: interpolation with clearly flagged, station-aware uncertainty intervals for filling historical records, and no safety-critical uses like aviation. The biggest lesson was how easily a promising validation gain shrinks on truly new data."
+
+## AI use disclosure
+
+<!-- Write your AI-use disclosure here. -->

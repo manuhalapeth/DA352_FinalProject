@@ -297,3 +297,53 @@ rf_grid[, cv_rmse := sapply(rf_oof, function(p) rmse(valid_y, p))]
 rf_best_i <- which.min(rf_grid$cv_rmse); rf_best <- rf_grid[rf_best_i]
 oof$`Random forest` <- rf_oof[[rf_best_i]]
 ```
+
+## 6. Second method / method comparison
+
+**Second method: gradient boosting (XGBoost).** Boosting also builds an ensemble of trees, but in the opposite way from a forest. A random forest grows **deep, independent trees in parallel** and averages them, mainly to **reduce variance**. Boosting grows **shallow trees one after another**: each new tree is fitted to the errors the ensemble is still making, and only a small, shrunken version of it is added (the learning rate). This mainly **reduces bias**, step by step. Boosting can therefore pick up finer structure than a forest, but it has more settings that matter and will overfit if it runs for too many rounds. The number of rounds must be chosen on validation data, and the model is more sensitive to tuning.
+
+These differences are why comparing the two is informative. If the signal in the station's own report is coarse and noisy, a forest's averaging should be hard to beat. If there is subtle, structured signal (e.g. specific temperature–elevation interactions), boosting's sequential error-correction should find more of it.
+
+*Tuning.* I tune tree depth (`max_depth`, i.e. how many features each tree can combine in an interaction) and `min_child_weight` (minimum leaf size), with learning rate 0.05 and 80% row and column subsampling. The number of rounds (up to 1,500) is the one with the lowest average validation error across the station-grouped folds.
+
+```{r}
+#| label: gb-tuning
+#| code-summary: "Gradient boosting: station-grouped CV grid search over depth, leaf size and number of rounds"
+gb_grid <- CJ(max_depth = c(3, 6, 9), min_child_weight = c(1, 50))
+GB_MAX_ROUNDS <- 1500
+gb_params <- function(i) list(objective = "reg:squarederror", learning_rate = 0.05,
+                              max_depth = gb_grid$max_depth[i], min_child_weight = gb_grid$min_child_weight[i],
+                              subsample = 0.8, colsample_bytree = 0.8, nthread = N_THREADS, seed = 352)
+dmat <- function(x, label = TRUE) xgb.DMatrix(as.matrix(x[, ..FEATURES]), label = if (label) x$slp_resid)
+
+gb_runs <- lapply(seq_len(nrow(gb_grid)), function(i) {
+  fits <- lapply(fold_data, function(f) {
+    dv <- dmat(f$valid)
+    xgb.train(gb_params(i), dmat(f$train), nrounds = GB_MAX_ROUNDS, evals = list(valid = dv), verbose = 0)
+  })
+  # mean validation MSE per round (weighted by fold size) -> best number of rounds
+  n_valid <- sapply(fold_data, function(f) nrow(f$valid))
+  mse_by_round <- Reduce(`+`, Map(function(fit, n) n * attributes(fit)$evaluation_log$valid_rmse^2, fits, n_valid)) / sum(n_valid)
+  best_n <- which.min(mse_by_round)
+  pred <- unlist(Map(function(fit, f) f$valid$idw_slp +
+                       predict(fit, dmat(f$valid, FALSE), iterationrange = c(1, best_n)), fits, fold_data))
+  list(best_n = best_n, oof = pred)
+})
+gb_grid[, `:=`(n_rounds = sapply(gb_runs, `[[`, "best_n"),
+               cv_rmse  = sapply(gb_runs, function(r) rmse(valid_y, r$oof)))]
+gb_best_i <- which.min(gb_grid$cv_rmse); gb_best <- gb_grid[gb_best_i]
+oof$`Gradient boosting` <- gb_runs[[gb_best_i]]$oof
+```
+
+```{r}
+#| label: fig-tuning
+#| fig-cap: "Cross-validated RMSE across each tuning grid (station-grouped 5-fold CV, development stations)."
+#| fig-height: 2.8
+p_rf <- ggplot(rf_grid, aes(factor(mtry), cv_rmse, color = factor(min.node.size), group = min.node.size)) +
+  geom_point(size = 2) + geom_line() +
+  labs(title = "Random forest", x = "mtry", y = "CV RMSE (hPa)", color = "min.node.size")
+p_gb <- ggplot(gb_grid, aes(factor(max_depth), cv_rmse, color = factor(min_child_weight), group = min_child_weight)) +
+  geom_point(size = 2) + geom_line() +
+  labs(title = "Gradient boosting", x = "max_depth", y = NULL, color = "min_child_weight")
+p_rf + p_gb
+```

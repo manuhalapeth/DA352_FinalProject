@@ -347,3 +347,45 @@ p_gb <- ggplot(gb_grid, aes(factor(max_depth), cv_rmse, color = factor(min_child
   labs(title = "Gradient boosting", x = "max_depth", y = NULL, color = "min_child_weight")
 p_rf + p_gb
 ```
+
+## 7. Validation results and model selection
+
+```{r}
+#| label: tbl-cv
+#| code-summary: "Cross-validated comparison of all approaches"
+cv_table <- rbindlist(lapply(names(oof), function(m) cbind(Model = m, metrics(valid_y, oof[[m]]))))
+cv_table[, Settings := c("–", "–", "5 neighbors, weight 1/d²", "λ by inner CV",
+  sprintf("mtry = %d, min.node.size = %d", rf_best$mtry, rf_best$min.node.size),
+  sprintf("max_depth = %d, min_child_weight = %d, %d rounds", gb_best$max_depth, gb_best$min_child_weight, gb_best$n_rounds))]
+knitr::kable(cv_table[, .(Model, Settings, `CV RMSE (hPa)` = fmt(RMSE), `CV MAE (hPa)` = fmt(MAE), `CV R²` = fmt(R2, 3))],
+             caption = "Station-grouped 5-fold cross-validation on the development stations. Lower RMSE/MAE is better.")
+best_model <- cv_table[Model %in% c("Ridge regression", "Random forest", "Gradient boosting")][which.min(RMSE), Model]
+cv_rmse_of <- setNames(cv_table$RMSE, cv_table$Model)
+```
+
+```{r}
+#| label: cv-paired
+#| code-summary: "Are the differences consistent across stations? (paired comparison by held-out station)"
+valid_station <- unlist(lapply(fold_data, function(f) f$valid$station))
+by_station_cv <- data.table(station = valid_station, y = valid_y,
+                            idw = oof$`IDW interpolation`, rf = oof$`Random forest`, gb = oof$`Gradient boosting`)[
+  , .(idw = rmse(y, idw), rf = rmse(y, rf), gb = rmse(y, gb)), by = station]
+share_rf_beats_idw <- mean(by_station_cv$rf < by_station_cv$idw)
+share_gb_beats_idw <- mean(by_station_cv$gb < by_station_cv$idw)
+share_gb_beats_rf  <- mean(by_station_cv$gb < by_station_cv$rf)
+gain_cv <- 1 - cv_rmse_of[[best_model]] / cv_rmse_of[["IDW interpolation"]]
+```
+
+**Reading the table.** Every approach that uses neighbors cuts the error of the overall mean (`r fmt(cv_rmse_of[["Overall mean"]])` hPa) by roughly 70%, and **almost all of that is the work of spatial interpolation**: IDW alone reaches `r fmt(cv_rmse_of[["IDW interpolation"]])` hPa (R² `r fmt(cv_table[Model == "IDW interpolation", R2], 3)`). Pressure varies smoothly over hundreds of kilometers, so a station's neighbors already say most of what there is to know. The real question is what the station's own report adds on top of that:
+
+- **Ridge regression** lowers CV RMSE to `r fmt(cv_rmse_of[["Ridge regression"]])` hPa (`r pct(1 - cv_rmse_of[["Ridge regression"]] / cv_rmse_of[["IDW interpolation"]], 1)` below IDW).
+- **Random forest** reaches `r fmt(cv_rmse_of[["Random forest"]])` hPa (`r pct(1 - cv_rmse_of[["Random forest"]] / cv_rmse_of[["IDW interpolation"]], 1)` below IDW).
+- **Gradient boosting** reaches `r fmt(cv_rmse_of[["Gradient boosting"]])` hPa (`r pct(gain_cv, 1)` below IDW).
+
+The improvements show up more in RMSE than in MAE (`r fmt(cv_table[Model == "IDW interpolation", MAE])` → `r fmt(cv_table[Model == best_model, MAE])` hPa), so the models mostly reduce the *larger* misses rather than the typical one.
+
+**Consistency across stations.** Pooled numbers can hide where a gain comes from. Comparing errors station by station on the held-out folds: random forest beats IDW at `r pct(share_rf_beats_idw)` of development stations, and gradient boosting at only `r pct(share_gb_beats_idw)`. Boosting even beats the forest at only `r pct(share_gb_beats_rf)` of stations despite its lower pooled RMSE. Boosting's advantage therefore comes from avoiding a few *very large* errors at a minority of stations, not from being better everywhere.
+
+**Tuning.** Both ensembles are fairly flat across their grids (the forest's configurations differ by less than `r fmt(diff(range(rf_grid$cv_rmse)))` hPa), which suggests there is only limited structure for extra flexibility to find. Shallow boosting trees (depth 3) did worst, so some interactions do matter. The selected boosting model used `r fmt(gb_best$n_rounds, 0)` of the maximum `r fmt(GB_MAX_ROUNDS, 0)` rounds, meaning the cap was nearly binding and a few more rounds might have helped slightly. I note this as a limitation rather than changing the setup after seeing test results.
+
+**Selection.** My rule, fixed in advance, was to select the model with the lowest station-grouped CV RMSE: **gradient boosting** (`r sprintf("max_depth = %d, min_child_weight = %d, %d rounds", gb_best$max_depth, gb_best$min_child_weight, gb_best$n_rounds)`). The margin over the random forest is small (`r fmt(cv_rmse_of[["Random forest"]] - cv_rmse_of[["Gradient boosting"]])` hPa), and the forest is the simpler ensemble to tune, so I treat the two as close competitors. All CV numbers are model-*selection* estimates and are somewhat optimistic for the winner, because the best of several configurations was picked using the same folds.

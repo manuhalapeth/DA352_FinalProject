@@ -389,3 +389,74 @@ The improvements show up more in RMSE than in MAE (`r fmt(cv_table[Model == "IDW
 **Tuning.** Both ensembles are fairly flat across their grids (the forest's configurations differ by less than `r fmt(diff(range(rf_grid$cv_rmse)))` hPa), which suggests there is only limited structure for extra flexibility to find. Shallow boosting trees (depth 3) did worst, so some interactions do matter. The selected boosting model used `r fmt(gb_best$n_rounds, 0)` of the maximum `r fmt(GB_MAX_ROUNDS, 0)` rounds, meaning the cap was nearly binding and a few more rounds might have helped slightly. I note this as a limitation rather than changing the setup after seeing test results.
 
 **Selection.** My rule, fixed in advance, was to select the model with the lowest station-grouped CV RMSE: **gradient boosting** (`r sprintf("max_depth = %d, min_child_weight = %d, %d rounds", gb_best$max_depth, gb_best$min_child_weight, gb_best$n_rounds)`). The margin over the random forest is small (`r fmt(cv_rmse_of[["Random forest"]] - cv_rmse_of[["Gradient boosting"]])` hPa), and the forest is the simpler ensemble to tune, so I treat the two as close competitors. All CV numbers are model-*selection* estimates and are somewhat optimistic for the winner, because the best of several configurations was picked using the same folds.
+
+## 8. Final evaluation on unseen data
+
+```{r}
+#| label: final-fit
+#| code-summary: "Refit on all development stations; open the test file and evaluate once"
+network  <- dev_all[station %in% rep_stations]                # full development network
+train_all <- add_neighbors(model_rows, network)
+
+ridge_final <- fit_ridge(train_all)
+rf_final <- rf_fit(train_all, rf_best$mtry, rf_best$min.node.size, num.trees = 500, importance = "permutation")
+gb_final <- xgb.train(gb_params(gb_best_i), dmat(train_all), nrounds = gb_best$n_rounds, verbose = 0)
+
+# ---- Test stations: opened here for the first time ----
+test_raw <- read_obs("data/noaa_conus_2025_test.csv.gz")
+test_stations <- station_table(test_raw)
+test_all <- prepare(test_raw)
+test_all[, row_id := .I]
+test_rows <- test_all[station %in% test_stations[reports_slp == TRUE, station]]
+test_rows <- test_rows[complete.cases(test_rows[, c(OWN_FEATURES, "slp_hpa"), with = FALSE])]
+test <- add_neighbors(test_rows, network)                      # neighbors = development network only
+
+final_pred <- list(
+  `Overall mean`      = rep(mean(train_all$slp_hpa), nrow(test)),
+  `Nearest station`   = test$nn1_slp,
+  `IDW interpolation` = test$idw_slp,
+  `Ridge regression`  = test$idw_slp + as.numeric(predict(ridge_final, as.matrix(test[, ..FEATURES]), s = "lambda.min")),
+  `Random forest`     = test$idw_slp + predict(rf_final, test[, ..FEATURES])$predictions,
+  `Gradient boosting` = test$idw_slp + predict(gb_final, dmat(test, FALSE)))
+
+test_table <- rbindlist(lapply(names(final_pred), function(m) cbind(Model = m, metrics(test$slp_hpa, final_pred[[m]]))))
+test_table[, CV_RMSE := cv_rmse_of[Model]]
+test[, pred := final_pred[[best_model]]]
+test[, resid := slp_hpa - pred]
+test[, idw_resid := slp_hpa - idw_slp]
+sel <- test_table[Model == best_model]
+idw_test <- test_table[Model == "IDW interpolation"]
+```
+
+```{r}
+#| label: tbl-test
+#| echo: false
+knitr::kable(test_table[, .(Model = ifelse(Model == best_model, paste0("**", Model, " (selected)**"), Model),
+                            `CV RMSE` = fmt(CV_RMSE), `Test RMSE` = fmt(RMSE),
+                            `Test MAE` = fmt(MAE), `Test R²` = fmt(R2, 3))],
+             caption = "Final test on the separately sampled test stations (all values in hPa except R²). Only the selected model's row is the official result; the other rows are shown for context and were not used for any decision.")
+```
+
+```{r}
+#| label: bootstrap
+#| code-summary: "How certain is the improvement over IDW? (bootstrap over test stations)"
+set.seed(352)
+st_sse <- test[, .(sse_sel = sum(resid^2), sse_idw = sum(idw_resid^2), n = .N), by = station]
+boot_diff <- replicate(2000, {
+  b <- st_sse[sample(.N, replace = TRUE)]
+  sqrt(sum(b$sse_sel) / sum(b$n)) - sqrt(sum(b$sse_idw) / sum(b$n))
+})
+boot_ci <- quantile(boot_diff, c(0.025, 0.975))
+share_test_improved <- mean(st_sse$sse_sel < st_sse$sse_idw)
+gain_test <- 1 - sel$RMSE / idw_test$RMSE
+```
+
+**Result.** On the `r uniqueN(test$station)` separately sampled test stations (`r fmt(nrow(test), 0)` station-hours, January–August 2025), the selected gradient boosting model has **RMSE `r fmt(sel$RMSE)` hPa, MAE `r fmt(sel$MAE)` hPa and R² `r fmt(sel$R2, 3)`**. In practical terms, a typical estimate is off by about `r fmt(sel$MAE, 1)` hPa, and the RMSE is about half the 4 hPa spacing between isobars on a weather map. That is accurate enough to place a station correctly on a weather map, but not accurate enough for uses that need about 1 hPa, such as aviation altimeter settings.
+
+**Selection vs. final performance.** The test RMSE is higher than the CV estimate (`r fmt(cv_rmse_of[[best_model]])` hPa), and, more importantly, **the improvement over IDW shrank from `r pct(gain_cv, 1)` in cross-validation to `r pct(gain_test, 1)` on the test stations** (IDW: `r fmt(idw_test$RMSE)` hPa). A station-level bootstrap gives a 95% interval for the RMSE difference (selected − IDW) of [`r fmt(boot_ci[1])`, `r fmt(boot_ci[2])`] hPa, and the model beats IDW at `r pct(share_test_improved)` of test stations. The interval includes zero: **on new stations, the improvement over plain interpolation cannot be distinguished from no improvement.** Three things explain why the cross-validation gain did not carry over:
+
+- Selecting the best of several configurations on the same folds makes the CV winner look a little better than it is.
+- The test stations are somewhat harder for every method; even IDW is worse on them than in CV.
+- With only `r uniqueN(test$station)` test stations, a handful of difficult stations strongly influence the totals (Section 9).
+
+On the test data, ridge, random forest and boosting are within `r fmt(diff(range(test_table[Model %in% c("Ridge regression", "Random forest", "Gradient boosting"), RMSE])), 2)` hPa of each other. **On truly unseen stations the three correction models are practically tied**, and none is clearly better than interpolation.

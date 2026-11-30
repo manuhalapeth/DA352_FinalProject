@@ -69,3 +69,11 @@ station_table <- function(x) {
 }
 stations <- station_table(raw)
 ```
+
+## 1. Prediction problem and motivation
+
+**Using the weather report issued at a U.S. airport weather station in a given hour, together with the pressure reported at the same hour by other nearby stations, I want to predict that station's sea-level pressure for that hour.**
+
+Sea-level pressure (SLP) is the backbone of weather analysis: weather maps are drawn as lines of equal SLP, low-pressure centers mark storms, and pressure differences drive the wind. Yet SLP is surprisingly often missing. In the 2025 hourly records I collected for `r nrow(stations)` randomly sampled airport stations in the contiguous U.S., **`r pct(mean(is.na(raw$slp_hpa)))` of station-hours have no SLP**, and **`r sum(!stations$reports_slp)` of the `r nrow(stations)` stations (`r pct(mean(!stations$reports_slp))`) almost never report it**, even though they report temperature, humidity, wind, visibility and clouds every hour.
+
+A reliable estimate would be useful for (i) **filling gaps** in historical climate records, (ii) giving forecasters and researchers an approximate pressure at stations that do not report one, and (iii) **quality control**: a reported pressure far from the estimate is worth checking. The analytical question is how much a station's own weather adds to what can already be inferred from its neighbors.

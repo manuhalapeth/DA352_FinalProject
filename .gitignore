@@ -1,0 +1,9 @@
+data/raw/
+.Rproj.user/
+.Rhistory
+.RData
+*_files/
+*_cache/
+.quarto/
+.DS_Store
+Rplots.pdf

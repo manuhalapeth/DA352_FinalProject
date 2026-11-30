@@ -239,3 +239,21 @@ ggplot() +
 (Only the test stations' *coordinates* and whether they report SLP are read for this map. None of their observations are used before Section 8.)
 
 **Metric.** The main metric is **root mean squared error (RMSE, in hPa)**. It weights large misses heavily, and large misses (around strong storms) are the ones that matter most. I also report **mean absolute error (MAE)**, the typical miss, and **R²**, the share of variance explained. For scale, weather maps draw isobars every 4 hPa, the WMO considers about 0.5–1 hPa acceptable for operational pressure measurements, and aviation altimeter settings need accuracy better than 1 hPa.
+
+## 4. Baseline
+
+A model only earns its complexity if it beats simple rules. I use three baselines:
+
+1. **Overall mean:** predict the average training SLP for every station-hour. It uses no information at all.
+2. **Nearest station, same hour:** copy the SLP reported at the same hour by the closest station in the network.
+3. **Inverse-distance-weighted (IDW) interpolation:** a weighted average of the 5 nearest stations' same-hour SLP, with weights 1/distance². This is the classic way to fill a gap in a smooth field, and it is the **main benchmark**.
+
+```{r}
+#| label: baselines
+oof <- list()
+oof$`Overall mean`        <- cv_oof(function(train, new) rep(mean(train$slp_hpa), nrow(new)))
+oof$`Nearest station`     <- cv_oof(function(train, new) new$nn1_slp)
+oof$`IDW interpolation`   <- cv_oof(function(train, new) new$idw_slp)
+```
+
+**Why the models predict a correction instead of the raw pressure.** All three models below predict the *difference* between the station's SLP and the IDW interpolation, and their final estimate is IDW + predicted correction. That gives each model the strong spatial baseline for free and asks it to learn only *what the station's own weather says about how it differs from its neighbors*. It also protects the tree models: a tree's prediction is an average of training targets, so it cannot predict a pressure lower than any it has seen. A correction, however, can be added to an interpolated value that is itself extreme.

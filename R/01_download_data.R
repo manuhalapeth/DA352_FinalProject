@@ -57,3 +57,50 @@ download_stations <- function(ids) {
   }
   files[file.exists(files)]
 }
+
+# ---- 3. Parse the fields we need ----------------------------------------------
+# ISD packs several values into one comma-separated field, each with a quality code.
+# Quality codes 2/3/6/7 mean "suspect" or "erroneous"; those values are set to NA.
+BAD_QC <- c("2", "3", "6", "7")
+
+part <- function(x, i) vapply(strsplit(x, ",", fixed = TRUE), `[`, "", i)
+
+value <- function(field, i_value, i_qc, missing_code, scale = 1) {
+  v  <- part(field, i_value)
+  qc <- part(field, i_qc)
+  out <- suppressWarnings(as.numeric(v)) / scale
+  out[v %in% missing_code | qc %in% BAD_QC] <- NA
+  out
+}
+
+read_station <- function(path) {
+  d <- fread(path, colClasses = "character",
+             select = c("STATION", "DATE", "LATITUDE", "LONGITUDE", "ELEVATION",
+                        "REPORT_TYPE", "WND", "CIG", "VIS", "TMP", "DEW", "SLP"))
+  d <- d[trimws(REPORT_TYPE) == "FM-15"]          # routine hourly METAR only
+  if (nrow(d) == 0) return(NULL)
+
+  wind_type <- part(d$WND, 3)                      # C = calm, V = variable
+  out <- data.table(
+    station    = d$STATION,
+    time_utc   = as.POSIXct(d$DATE, format = "%Y-%m-%dT%H:%M:%S", tz = "UTC"),
+    lat        = as.numeric(d$LATITUDE),
+    lon        = as.numeric(d$LONGITUDE),
+    elev_m     = as.numeric(d$ELEVATION),
+    wind_dir   = value(d$WND, 1, 2, "999"),        # degrees
+    wind_speed = value(d$WND, 4, 5, "9999", 10),   # m/s
+    ceiling_m  = value(d$CIG, 1, 2, "99999"),      # 22000 = unlimited
+    vis_m      = value(d$VIS, 1, 2, "999999"),
+    temp_c     = value(d$TMP, 1, 2, "+9999", 10),
+    dewpt_c    = value(d$DEW, 1, 2, "+9999", 10),
+    slp_hpa    = value(d$SLP, 1, 2, "99999", 10)   # target
+  )
+  out[wind_type == "C", `:=`(wind_dir = 0, wind_speed = 0)]
+  out[wind_type == "V", wind_dir := NA]
+
+  # METARs are issued just before the hour (e.g. 14:51); assign each to the nearest
+  # hour and keep one observation per station-hour.
+  out[, time_utc := as.POSIXct(round(as.numeric(time_utc) / 3600) * 3600,
+                               origin = "1970-01-01", tz = "UTC")]
+  unique(out, by = c("station", "time_utc"))
+}

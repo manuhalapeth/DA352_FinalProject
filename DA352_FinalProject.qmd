@@ -677,3 +677,16 @@ So I recommended the simpler method: interpolation with clearly flagged, station
 ## AI use disclosure
 
 <!-- Write your AI-use disclosure here. -->
+
+## References
+
+- NOAA National Centers for Environmental Information. *Global Hourly – Integrated Surface Database (ISD)*. https://www.ncei.noaa.gov/products/land-based-station/integrated-surface-database
+- NOAA NCEI. *Federal Climate Complex Data Documentation for Integrated Surface Data (ISD format document)*. https://www.ncei.noaa.gov/data/global-hourly/doc/isd-format-document.pdf
+- NOAA Open Data Dissemination. *NOAA Global Hourly on AWS* (`s3://noaa-global-hourly-pds`). https://registry.opendata.aws/noaa-global-hourly/
+- NOAA NCEI. *ISD station history* (`isd-history.csv`). https://www.ncei.noaa.gov/pub/data/noaa/isd-history.csv
+- World Meteorological Organization (2023). *Guide to Instruments and Methods of Observation (WMO-No. 8)*, Volume I, Chapter 3: Measurement of atmospheric pressure.
+- Breiman, L. (2001). Random forests. *Machine Learning*, 45, 5–32.
+- Chen, T., & Guestrin, C. (2016). XGBoost: A scalable tree boosting system. *Proceedings of the 22nd ACM SIGKDD Conference*, 785–794.
+- Friedman, J., Hastie, T., & Tibshirani, R. (2010). Regularization paths for generalized linear models via coordinate descent. *Journal of Statistical Software*, 33(1).
+- Wright, M. N., & Ziegler, A. (2017). ranger: A fast implementation of random forests. *Journal of Statistical Software*, 77(1).
+- Angelopoulos, A. N., & Bates, S. (2023). Conformal prediction: A gentle introduction. *Foundations and Trends in Machine Learning*, 16(4), 494–591.

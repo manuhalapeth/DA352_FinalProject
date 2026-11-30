@@ -690,3 +690,19 @@ So I recommended the simpler method: interpolation with clearly flagged, station
 - Friedman, J., Hastie, T., & Tibshirani, R. (2010). Regularization paths for generalized linear models via coordinate descent. *Journal of Statistical Software*, 33(1).
 - Wright, M. N., & Ziegler, A. (2017). ranger: A fast implementation of random forests. *Journal of Statistical Software*, 77(1).
 - Angelopoulos, A. N., & Bates, S. (2023). Conformal prediction: A gentle introduction. *Foundations and Trends in Machine Learning*, 16(4), 494–591.
+
+## Appendix: reproducibility
+
+The analysis runs from start to finish:
+
+1. `Rscript R/01_download_data.R` downloads and parses the NOAA data into `data/noaa_conus_2025_dev.csv.gz` and `data/noaa_conus_2025_test.csv.gz`. Both files are included in the repository, so this step is optional.
+2. `quarto render DA352_FinalProject.qmd` runs every chunk and produces `DA352_FinalProject.html` (about 10 minutes on a laptop). Chunks can also be run one at a time in RStudio or VS Code.
+
+All randomness (station sampling, CV folds, forests and boosting) is seeded with 352.
+
+```{r}
+#| label: session
+#| code-fold: false
+R.version.string
+sapply(c("data.table", "ggplot2", "glmnet", "ranger", "xgboost"), function(p) as.character(packageVersion(p)))
+```

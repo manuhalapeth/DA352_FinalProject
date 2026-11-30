@@ -24,3 +24,24 @@ About 40% of hourly reports from U.S. airport stations are missing sea-level pre
 ## Data
 
 NOAA Global Hourly – Integrated Surface Database (ISD), 2025, from the NOAA Open Data mirror on AWS (`s3://noaa-global-hourly-pds/2025/`). The station list comes from NOAA's `isd-history.csv`. Format documentation: https://www.ncei.noaa.gov/data/global-hourly/doc/isd-format-document.pdf
+
+## How to run
+
+Requirements: R (4.3 or newer) with `data.table`, `ggplot2`, `patchwork`, `glmnet`, `ranger`, `xgboost`, `maps`, `knitr` and `rmarkdown`, plus Quarto.
+
+```r
+install.packages(c("data.table", "ggplot2", "patchwork", "glmnet", "ranger", "xgboost", "maps", "knitr", "rmarkdown", "curl"))
+```
+
+```bash
+Rscript R/01_download_data.R          # optional: rebuilds the data files (already included)
+quarto render DA352_FinalProject.qmd  # runs all code and builds the HTML report (about 10 min)
+```
+
+You can also open `DA352_FinalProject.qmd` in RStudio or VS Code and run each code chunk with its ▶ button. Without Quarto, the report can be rendered with R alone:
+
+```r
+rmarkdown::render("DA352_FinalProject.qmd", rmarkdown::html_document(toc = TRUE, code_folding = "hide"))
+```
+
+All randomness is seeded (352).

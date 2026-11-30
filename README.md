@@ -20,3 +20,7 @@ About 40% of hourly reports from U.S. airport stations are missing sea-level pre
 | `R/01_download_data.R` | Downloads and cleans the NOAA data |
 | `data/noaa_conus_2025_dev.csv.gz` | 150 development stations (Jan–Aug 2025) |
 | `data/noaa_conus_2025_test.csv.gz` | 80 separately sampled test stations (used once, for the final evaluation) |
+
+## Data
+
+NOAA Global Hourly – Integrated Surface Database (ISD), 2025, from the NOAA Open Data mirror on AWS (`s3://noaa-global-hourly-pds/2025/`). The station list comes from NOAA's `isd-history.csv`. Format documentation: https://www.ncei.noaa.gov/data/global-hourly/doc/isd-format-document.pdf

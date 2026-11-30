@@ -104,3 +104,17 @@ read_station <- function(path) {
                                origin = "1970-01-01", tz = "UTC")]
   unique(out, by = c("station", "time_utc"))
 }
+
+build <- function(stations, outfile) {
+  files <- download_stations(stations$station)
+  obs <- rbindlist(lapply(files, read_station))
+  obs <- merge(obs, stations[, .(station, name, state)], by = "station")
+  setcolorder(obs, c("station", "name", "state"))
+  setorder(obs, station, time_utc)
+  obs[, time_utc := format(time_utc, "%Y-%m-%d %H:%M:%S")]
+  fwrite(obs, outfile)
+  cat("Saved", nrow(obs), "station-hours from", uniqueN(obs$station), "stations to", outfile, "\n")
+}
+
+build(dev_stations,  "data/noaa_conus_2025_dev.csv.gz")
+build(test_stations, "data/noaa_conus_2025_test.csv.gz")

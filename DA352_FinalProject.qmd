@@ -616,3 +616,46 @@ ggplot(pd, aes(x, yhat)) + geom_hline(yintercept = 0, color = "grey70") +
 **What it does not mean.** These are *predictive associations*, not causal effects. The model does not show that wind or latitude "causes" a station's pressure to differ from its neighbors. It shows that, in this network and period, these features help predict the difference. Permutation importance is also affected by correlated features (latitude, temperature and day of year share information), so importance is spread across them.
 
 **Is it useful?** As a gap-filler, the full approach (interpolation + correction) is accurate to about 1–2 hPa at typical stations. Nearly all of that accuracy comes from the neighbors. The machine-learning correction lowered pooled test RMSE by only `r pct(gain_test, 1)`, an amount within the range of chance across stations. Its clearest benefits are at low-elevation stations and in the tails of the pressure distribution, where it shrinks predictions less than interpolation does.
+
+## 11. Limitations, ethical/practical considerations, and recommendation
+
+```{r}
+#| label: tbl-reporting
+#| code-summary: "Do the stations that need estimates look like the ones we trained and tested on?"
+nonrep <- stations[reports_slp == FALSE]
+rep_meta <- stations[reports_slp == TRUE]
+nn_to_network <- function(s) sapply(seq_len(nrow(s)), function(i) {
+  d <- haversine_km(s$lat[i], s$lon[i], rep_meta$lat, rep_meta$lon); min(d[d > 1]) })
+cmp <- rbind(
+  rep_meta[, .(Group = "Development stations (report SLP)", Stations = .N, elev = median(elev_m), hi = mean(elev_m > 1000), nn = median(nn_to_network(rep_meta)))],
+  test_stations[reports_slp == TRUE, .(Group = "Test stations (report SLP)", Stations = .N, elev = median(elev_m), hi = mean(elev_m > 1000), nn = median(nn_to_network(.SD)))],
+  nonrep[, .(Group = "Stations that do NOT report SLP (deployment)", Stations = .N, elev = median(elev_m), hi = mean(elev_m > 1000), nn = median(nn_to_network(nonrep)))])
+knitr::kable(cmp[, .(Group, Stations, `Median elevation (m)` = fmt(elev, 0), `Share above 1,000 m` = pct(hi),
+                     `Median distance to nearest network station (km)` = fmt(nn, 0))],
+             caption = "Are the stations that need estimates similar to the evaluated ones?")
+
+# Expected error at the stations that need estimates: re-weight the test error in each
+# distance band by how common that band is among the non-reporting stations.
+dep_band <- cut(nn_to_network(nonrep), c(0, 100, 200, Inf), labels = c("< 100 km", "100–200 km", "> 200 km"))
+dep_w <- prop.table(table(dep_band))
+band_mse <- test[, .(mse = mean(resid^2)), keyby = dist_band]
+dep_rmse <- sqrt(sum(dep_w[as.character(band_mse$dist_band)] * band_mse$mse))
+```
+
+**Data quality.** SLP is a *computed* quantity, and reduction methods differ across stations (e.g. the systematic offset at Nellis AFB). ISD's quality flags catch gross errors, not subtle station biases. Cleaning removed `r pct(1 - nrow(model_rows) / n_synoptic)` of synoptic-hour rows at reporting stations; if instruments fail more often in severe weather, the remaining sample under-represents storms.
+
+**Do the evaluated stations represent the stations that need estimates?** Not entirely (table above). The stations that never report SLP are **farther from the reporting network** (median `r fmt(cmp$nn[3], 0)` km vs `r fmt(cmp$nn[2], 0)` km for the test stations) and rarely at high elevation. Re-weighting the test error by their distance distribution suggests an expected RMSE of about **`r fmt(dep_rmse)` hPa** at those stations, `r if (dep_rmse > sel$RMSE * 1.05) "worse than" else "similar to"` the headline test number. Distance is not the only difference, though. These stations may differ in ways the evaluation cannot see: they may be smaller airports with different equipment, maintenance or siting. This is selection bias in the evaluation: the stations we can evaluate (those with a barometer) are not a random sample of the stations we want to fill in, so the test error is an optimistic guide for them.
+
+**Network density.** My network contains only `r length(rep_stations)` reporting stations, a random sample. In real use, all reporting stations (several hundred in the U.S. alone) would be available as neighbors, so both interpolation and the correction would likely do better than shown here. In that sense these results are conservative.
+
+**Time coverage and distribution shift.** The data cover only January–August 2025. Autumn storms and the peak of hurricane season (September–October) are missing, and errors are largest in the stormy months. Instruments, station networks and reduction practices change over time, so the model would need re-evaluation and retraining on new data rather than being trusted indefinitely. My first design also showed directly how fragile seasonal relationships are when the training period does not cover the season being predicted.
+
+**Missing predictors and better alternatives.** Terrain detail, satellite data or numerical weather prediction analyses (e.g. ERA5 reanalysis) would almost certainly beat a station-only model. Operational meteorology blends observations with such model fields. This project measures what can be done from the station network alone.
+
+**Ethical and practical considerations.** The data are public and contain no personal information. The main risks come from *consequential errors and misuse*:
+
+- **Climate records.** If imputed pressures enter climate records without a flag, they would subtly understate the depth of storms, because predictions are shrunk toward the middle. Estimates must be clearly labeled with their intervals.
+- **Aviation.** The accuracy (about 2 hPa) is not adequate for aviation altimeter settings. Using these estimates there could be dangerous.
+- **Uneven accuracy (a fairness analogue).** Performance is uneven by place: remote, rural and mountain communities, which already have sparser observing networks, get the least accurate estimates. A gap-filled data product would be systematically less reliable for them.
+
+**Recommendation.** I would use these predictions **only to fill gaps in historical or climate-monitoring records**, flagged as estimates, with station-aware uncertainty intervals, and preferably only at low-elevation stations within about 200 km of a reporting station. Within that use, I recommend **plain IDW interpolation** as the estimator. On new stations the gradient-boosting correction was not reliably better, and IDW is simpler, transparent, and has no fitted model that can go stale. The correction model is worth revisiting with a denser network and several years of data, where station-grouped validation could show whether its development gains really transfer. I would **not** use the predictions for aviation, for high-elevation stations, or for measuring the intensity of extreme storms.

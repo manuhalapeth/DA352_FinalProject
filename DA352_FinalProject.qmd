@@ -77,3 +77,106 @@ stations <- station_table(raw)
 Sea-level pressure (SLP) is the backbone of weather analysis: weather maps are drawn as lines of equal SLP, low-pressure centers mark storms, and pressure differences drive the wind. Yet SLP is surprisingly often missing. In the 2025 hourly records I collected for `r nrow(stations)` randomly sampled airport stations in the contiguous U.S., **`r pct(mean(is.na(raw$slp_hpa)))` of station-hours have no SLP**, and **`r sum(!stations$reports_slp)` of the `r nrow(stations)` stations (`r pct(mean(!stations$reports_slp))`) almost never report it**, even though they report temperature, humidity, wind, visibility and clouds every hour.
 
 A reliable estimate would be useful for (i) **filling gaps** in historical climate records, (ii) giving forecasters and researchers an approximate pressure at stations that do not report one, and (iii) **quality control**: a reported pressure far from the estimate is worth checking. The analytical question is how much a station's own weather adds to what can already be inferred from its neighbors.
+
+## 2. Data and predictive framing
+
+**Source.** NOAA's *Global Hourly – Integrated Surface Database (ISD)*, the quality-controlled archive of hourly surface observations maintained by the National Centers for Environmental Information (NCEI), accessed through NOAA's Open Data mirror on AWS (`s3://noaa-global-hourly-pds/2025/`). Station metadata come from NOAA's `isd-history.csv`. The script `R/01_download_data.R` selects long-running airport stations in the contiguous U.S. that were active in 2025 (`r fmt(1900, 0)` candidates), randomly samples **150 development stations** and, separately, **80 different test stations**, downloads their 2025 files (January 1 – August 27, the data available at download time) and parses them using the ISD format documentation.
+
+```{r}
+#| label: tbl-variables
+#| echo: false
+knitr::kable(data.table(
+  Variable = c("slp_hpa (target)", "temp_c, dewpt_c", "wind_speed, wind_dir", "ceiling_m",
+               "vis_m", "lat, lon, elev_m", "time_utc"),
+  `ISD field` = c("SLP", "TMP, DEW", "WND", "CIG", "VIS", "station metadata", "DATE"),
+  Description = c("Sea-level pressure (hPa)", "Air temperature and dew point (°C)",
+                  "Wind speed (m/s) and direction (degrees; calm = 0)",
+                  "Height of the lowest cloud ceiling (m; 22,000 = unlimited)",
+                  "Horizontal visibility (m)", "Station location and elevation (m)",
+                  "Observation time (UTC), rounded to the hour")),
+  caption = "Variables used in the analysis")
+```
+
+**Cleaning (row-by-row, so it cannot leak information between data sets).** ISD encodes missing values with sentinel codes (e.g. `99999`) and attaches a quality flag to every value. Sentinels become `NA`, and values flagged as *suspect* or *erroneous* (flags 2, 3, 6, 7) are also set to `NA`. I keep only routine hourly airport reports (METAR, type FM-15), one per station-hour, and use the four main synoptic hours (00, 06, 12 and 18 UTC). Consecutive hours at a station are nearly identical, so the extra hours add computation but little information.
+
+**Predictive framing.**
+
+- **Unit of prediction:** one station at one synoptic hour.
+- **Target:** sea-level pressure (hPa).
+- **Prediction time and horizon:** the estimate is made for the same hour as the observation (a *nowcast* / imputation; horizon = 0). It can be made in real time or afterwards when filling historical gaps.
+- **Information available at prediction time:**
+  - *The station's own report:* temperature, dew point, wind, ceiling and visibility, plus its location, elevation, time of day and day of year.
+  - *The same-hour SLP from the other reporting stations in the network.* Weather centers receive all stations' reports for an hour together, so this is realistic.
+- **Deliberately excluded (leakage):** anything that comes from the *target station's own barometer*, such as station pressure, the altimeter setting, the 3-hour pressure tendency, or the station's SLP at earlier hours. When SLP is missing because there is no barometer (or no pressure reduction), these are missing too. Including them would make the model look far better than it could be where it is needed.
+- **Generalization target:** routine observations at contiguous-U.S. airport stations **that the model has never seen**, during the 2025 period covered by the network.
+- **Genuinely unseen data:** stations that were never used to build, tune or select the model (Section 3).
+
+```{r}
+#| label: features
+#| code-summary: "Feature construction (station's own report)"
+
+OWN_FEATURES <- c("lat", "lon", "elev_m", "temp_c", "dewpt_c", "dewpt_dep", "wind_speed",
+                  "wind_u", "wind_v", "ceiling_km", "vis_km", "hour_sin", "hour_cos",
+                  "doy_sin", "doy_cos")
+NB_FEATURES  <- c("idw_slp", "nn1_slp", "nn1_dist_km", "nb_mean_dist_km", "nb_sd")
+FEATURES     <- c(OWN_FEATURES, NB_FEATURES)
+
+prepare <- function(x) {
+  x <- x[hour(time_utc) %% 6 == 0]                       # synoptic hours only
+  x[, `:=`(
+    dewpt_dep  = temp_c - dewpt_c,                         # how dry the air is
+    wind_u     = -wind_speed * sin(wind_dir * pi / 180),   # east-west wind component
+    wind_v     = -wind_speed * cos(wind_dir * pi / 180),   # north-south wind component
+    ceiling_km = pmin(ceiling_m, 22000) / 1000,
+    vis_km     = pmin(vis_m, 16093) / 1000,                # METAR caps visibility at 10 miles
+    solar_hour = (hour(time_utc) + lon / 15) %% 24,        # local solar time
+    doy        = yday(time_utc))]
+  x[, `:=`(hour_sin = sin(2 * pi * solar_hour / 24), hour_cos = cos(2 * pi * solar_hour / 24),
+           doy_sin  = sin(2 * pi * doy / 365),       doy_cos  = cos(2 * pi * doy / 365))]
+  x[]
+}
+dev_all <- prepare(raw)
+```
+
+```{r}
+#| label: neighbors
+#| code-summary: "Neighbor features: same-hour SLP at the nearest *other* reporting stations"
+
+# For every target row, find the k nearest stations in `source` (never the station itself)
+# that reported SLP at the same hour, and summarize their pressures.
+K_NB <- 5
+add_neighbors <- function(target, source, k = K_NB) {
+  src <- source[!is.na(slp_hpa), .(src_station = station, time_utc, src_slp = slp_hpa,
+                                   src_lat = lat, src_lon = lon)]
+  pairs <- src[target[, .(row_id, station, time_utc, lat, lon)],
+               on = "time_utc", allow.cartesian = TRUE, nomatch = NULL]
+  pairs <- pairs[src_station != station]
+  pairs[, dist := pmax(haversine_km(lat, lon, src_lat, src_lon), 1)]
+  setorder(pairs, row_id, dist)
+  nb <- pairs[pairs[, .I[seq_len(min(.N, k))], by = row_id]$V1]
+  agg <- nb[, .(idw_slp = sum(src_slp / dist^2) / sum(1 / dist^2),   # inverse-distance weighted
+                nn1_slp = src_slp[1], nn1_dist_km = dist[1],
+                nb_mean_dist_km = mean(dist), nb_sd = sd(src_slp), n_nb = .N), by = row_id]
+  out <- merge(target, agg[n_nb == k], by = "row_id")
+  out[, slp_resid := slp_hpa - idw_slp]     # what the models learn: correction to interpolation
+  out[]
+}
+
+# The reporting network = development stations that report SLP. Only their rows can be modeled.
+dev_all[, row_id := .I]
+model_rows <- dev_all[station %in% stations[reports_slp == TRUE, station]]
+n_synoptic <- nrow(model_rows)
+model_rows <- model_rows[complete.cases(model_rows[, c(OWN_FEATURES, "slp_hpa"), with = FALSE])]
+```
+
+**Modeling sample.** Only the `r sum(stations$reports_slp)` development stations that report SLP can be used to learn (the others have no target). After keeping synoptic hours and dropping rows with a missing feature or target, **`r fmt(nrow(model_rows), 0)` station-hours** remain (`r pct(nrow(model_rows) / n_synoptic)` of the synoptic-hour rows at those stations).
+
+```{r}
+#| label: fig-target
+#| fig-cap: "Distribution of sea-level pressure in the development sample."
+#| fig-height: 2.6
+ggplot(model_rows, aes(slp_hpa)) + geom_histogram(binwidth = 1, fill = BLUE, color = "white") +
+  labs(x = "Sea-level pressure (hPa)", y = "Station-hours")
+```
+
+SLP in the development sample has mean `r fmt(mean(model_rows$slp_hpa), 1)` hPa and standard deviation `r fmt(sd(model_rows$slp_hpa), 1)` hPa, with a longer left tail (deep low-pressure systems).

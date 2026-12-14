@@ -706,7 +706,7 @@ The analysis runs from start to finish. Starting from an empty folder:
     ```
 
 2. `quarto render DA352_FinalProject.qmd` runs every chunk and produces `DA352_FinalProject.html` (about 10 minutes on a laptop). Without Quarto, `rmarkdown::render("DA352_FinalProject.qmd")` does the same if pandoc is installed. Chunks can also be run one at a time in RStudio or VS Code, from the project folder.
-3. Optional: `Rscript R/01_download_data.R` rebuilds `data/noaa_conus_2025_dev.csv.gz` and `data/noaa_conus_2025_test.csv.gz` from NOAA (about 1.2 GB of downloads). Both files are included in the repository, so this step is not needed. The script samples stations from NOAA's current station list, so if NOAA changes that list a rebuild can differ; the committed files are the exact data behind this report.
+3. Optional: `Rscript R/01_download_data.R` rebuilds `data/noaa_conus_2025_dev.csv.gz` and `data/noaa_conus_2025_test.csv.gz` from NOAA (about 1.1 GB of downloads). Both files are included in the repository, so this step is not needed. The script samples stations from NOAA's current station list, so if NOAA changes that list a rebuild can differ; the committed files are the exact data behind this report.
 
 All randomness (station sampling, CV folds, forests and boosting) is seeded with 352. The versions used for this report:
 

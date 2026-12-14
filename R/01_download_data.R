@@ -21,6 +21,10 @@ set.seed(352)
 N_DEV  <- 150
 N_TEST <- 80
 YEAR   <- 2025
+# The committed data end on the morning of 2025-08-27: that is all NOAA's AWS mirror
+# held for 2025 when they were built. If NOAA later extends its 2025 files, this cutoff
+# keeps a rerun to the same period as the analysis.
+CUTOFF <- as.POSIXct("2025-08-27 08:00:00", tz = "UTC")
 LOWER_48 <- setdiff(c(state.abb, "DC"), c("AK", "HI"))
 
 dir.create("data/raw", recursive = TRUE, showWarnings = FALSE)
@@ -102,6 +106,7 @@ read_station <- function(path) {
   # hour and keep one observation per station-hour.
   out[, time_utc := as.POSIXct(round(as.numeric(time_utc) / 3600) * 3600,
                                origin = "1970-01-01", tz = "UTC")]
+  out <- out[time_utc < CUTOFF]
   unique(out, by = c("station", "time_utc"))
 }
 

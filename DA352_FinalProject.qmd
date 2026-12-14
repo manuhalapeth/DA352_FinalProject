@@ -1,7 +1,9 @@
 ---
 title: "Filling the Gaps in Barometric Data: Predicting Sea-Level Pressure at U.S. Airport Weather Stations"
 subtitle: "DA 352 Final Project"
-author: "Manu Halapeth"
+author:
+  - Manu
+  - Lorenzo
 date: "December 2026"
 format:
   html:
@@ -72,9 +74,9 @@ stations <- station_table(raw)
 
 ## 1. Prediction problem and motivation
 
-**Using the weather report issued at a U.S. airport weather station in a given hour, together with the pressure reported at the same hour by other nearby stations, I want to predict that station's sea-level pressure for that hour.**
+**Using the weather report issued at a U.S. airport weather station in a given hour, together with the pressure reported at the same hour by other nearby stations, we want to predict that station's sea-level pressure for that hour.**
 
-Sea-level pressure (SLP) is the backbone of weather analysis: weather maps are drawn as lines of equal SLP, low-pressure centers mark storms, and pressure differences drive the wind. Yet SLP is surprisingly often missing. In the 2025 hourly records I collected for `r nrow(stations)` randomly sampled airport stations in the contiguous U.S., **`r pct(mean(is.na(raw$slp_hpa)))` of station-hours have no SLP**, and **`r sum(!stations$reports_slp)` of the `r nrow(stations)` stations (`r pct(mean(!stations$reports_slp))`) almost never report it**, even though they report temperature, humidity, wind, visibility and clouds every hour.
+Sea-level pressure (SLP) is the backbone of weather analysis: weather maps are drawn as lines of equal SLP, low-pressure centers mark storms, and pressure differences drive the wind. Yet SLP is surprisingly often missing. In the 2025 hourly records we collected for `r nrow(stations)` randomly sampled airport stations in the contiguous U.S., **`r pct(mean(is.na(raw$slp_hpa)))` of station-hours have no SLP**, and **`r sum(!stations$reports_slp)` of the `r nrow(stations)` stations (`r pct(mean(!stations$reports_slp))`) almost never report it**, even though they report temperature, humidity, wind, visibility and clouds every hour.
 
 A reliable estimate would be useful for (i) **filling gaps** in historical climate records, (ii) giving forecasters and researchers an approximate pressure at stations that do not report one, and (iii) **quality control**: a reported pressure far from the estimate is worth checking. The analytical question is how much a station's own weather adds to what can already be inferred from its neighbors.
 
@@ -97,7 +99,7 @@ knitr::kable(data.table(
   caption = "Variables used in the analysis")
 ```
 
-**Cleaning (row-by-row, so it cannot leak information between data sets).** ISD encodes missing values with sentinel codes (e.g. `99999`) and attaches a quality flag to every value. Sentinels become `NA`, and values flagged as *suspect* or *erroneous* (flags 2, 3, 6, 7) are also set to `NA`. I keep only routine hourly airport reports (METAR, type FM-15), one per station-hour, and use the four main synoptic hours (00, 06, 12 and 18 UTC). Consecutive hours at a station are nearly identical, so the extra hours add computation but little information.
+**Cleaning (row-by-row, so it cannot leak information between data sets).** ISD encodes missing values with sentinel codes (e.g. `99999`) and attaches a quality flag to every value. Sentinels become `NA`, and values flagged as *suspect* or *erroneous* (flags 2, 3, 6, 7) are also set to `NA`. We keep only routine hourly airport reports (METAR, type FM-15), one per station-hour, and use the four main synoptic hours (00, 06, 12 and 18 UTC). Consecutive hours at a station are nearly identical, so the extra hours add computation but little information.
 
 **Predictive framing.**
 
@@ -196,7 +198,7 @@ The deployment question is: *how accurately can we estimate pressure at a statio
 3. In each fold, the neighbor network contains only that fold's training stations.
 4. No station-level summaries of the target are used as features.
 
-**A note on an earlier design (for transparency).** My first design held out stations *and* time: train on January–June, test on July–August, using only the station's own report (no neighbor pressures, no day of year). On its test data, every model was worse than predicting the average. The models had learned mostly from winter data that cold air goes with high pressure, and that relationship does not carry over to summer. That result led me to two changes. First, I reframed the problem around how SLP would actually be filled in: neighbors' same-hour pressures are available. Second, because I had looked at that test set, I discarded it and **drew a completely new set of test stations** for the final evaluation reported here.
+**A note on an earlier design (for transparency).** Our first design held out stations *and* time: train on January–June, test on July–August, using only the station's own report (no neighbor pressures, no day of year). On its test data, every model was worse than predicting the average. The models had learned mostly from winter data that cold air goes with high pressure, and that relationship does not carry over to summer. That result led us to two changes. First, we reframed the problem around how SLP would actually be filled in: neighbors' same-hour pressures are available. Second, because we had looked at that test set, we discarded it and **drew a completely new set of test stations** for the final evaluation reported here.
 
 ```{r}
 #| label: folds
@@ -238,11 +240,11 @@ ggplot() +
 
 (Only the test stations' *coordinates* and whether they report SLP are read for this map. None of their observations are used before Section 8.)
 
-**Metric.** The main metric is **root mean squared error (RMSE, in hPa)**. It weights large misses heavily, and large misses (around strong storms) are the ones that matter most. I also report **mean absolute error (MAE)**, the typical miss, and **R²**, the share of variance explained. For scale, weather maps draw isobars every 4 hPa, the WMO considers about 0.5–1 hPa acceptable for operational pressure measurements, and aviation altimeter settings need accuracy better than 1 hPa.
+**Metric.** The main metric is **root mean squared error (RMSE, in hPa)**. It weights large misses heavily, and large misses (around strong storms) are the ones that matter most. We also report **mean absolute error (MAE)**, the typical miss, and **R²**, the share of variance explained. For scale, weather maps draw isobars every 4 hPa, the WMO considers about 0.5–1 hPa acceptable for operational pressure measurements, and aviation altimeter settings need accuracy better than 1 hPa.
 
 ## 4. Baseline
 
-A model only earns its complexity if it beats simple rules. I use three baselines:
+A model only earns its complexity if it beats simple rules. We use three baselines:
 
 1. **Overall mean:** predict the average training SLP for every station-hour. It uses no information at all.
 2. **Nearest station, same hour:** copy the SLP reported at the same hour by the closest station in the network.
@@ -260,7 +262,7 @@ oof$`IDW interpolation`   <- cv_oof(function(train, new) new$idw_slp)
 
 ## 5. Primary modeling approach
 
-**Linear benchmark: ridge regression.** Before the tree ensembles, I fit a ridge regression to the same target. Ridge is a linear model with an L2 penalty that shrinks coefficients toward zero. It suits these features because several are strongly correlated (temperature, dew point and dew-point depression; the neighbor summaries), which makes ordinary least squares coefficients unstable. Its key assumption is that the correction is a *linear, additive* function of the features. Features are standardized inside `glmnet` using the training rows only, and the penalty λ is chosen by an inner station-grouped CV within each training fold.
+**Linear benchmark: ridge regression.** Before the tree ensembles, we fit a ridge regression to the same target. Ridge is a linear model with an L2 penalty that shrinks coefficients toward zero. It suits these features because several are strongly correlated (temperature, dew point and dew-point depression; the neighbor summaries), which makes ordinary least squares coefficients unstable. Its key assumption is that the correction is a *linear, additive* function of the features. Features are standardized inside `glmnet` using the training rows only, and the penalty λ is chosen by an inner station-grouped CV within each training fold.
 
 ```{r}
 #| label: ridge
@@ -279,7 +281,7 @@ oof$`Ridge regression` <- cv_oof(function(train, new) {
 
 *Assumptions and limitations.* The forest assumes that new stations resemble the training stations. Its predictions are averages of training targets, so it shrinks unusual corrections toward the middle and cannot extrapolate. It is also harder to interpret than a linear model.
 
-*Tuning.* I tune `mtry` (features tried per split; smaller values decorrelate the trees) and `min.node.size` (minimum leaf size; larger values smooth the predictions), using 300 trees.
+*Tuning.* We tune `mtry` (features tried per split; smaller values decorrelate the trees) and `min.node.size` (minimum leaf size; larger values smooth the predictions), using 300 trees.
 
 ```{r}
 #| label: rf-tuning
@@ -304,7 +306,7 @@ oof$`Random forest` <- rf_oof[[rf_best_i]]
 
 These differences are why comparing the two is informative. If the signal in the station's own report is coarse and noisy, a forest's averaging should be hard to beat. If there is subtle, structured signal (e.g. specific temperature–elevation interactions), boosting's sequential error-correction should find more of it.
 
-*Tuning.* I tune tree depth (`max_depth`, i.e. how many features each tree can combine in an interaction) and `min_child_weight` (minimum leaf size), with learning rate 0.05 and 80% row and column subsampling. The number of rounds (up to 1,500) is the one with the lowest average validation error across the station-grouped folds.
+*Tuning.* We tune tree depth (`max_depth`, i.e. how many features each tree can combine in an interaction) and `min_child_weight` (minimum leaf size), with learning rate 0.05 and 80% row and column subsampling. The number of rounds (up to 1,500) is the one with the lowest average validation error across the station-grouped folds.
 
 ```{r}
 #| label: gb-tuning
@@ -386,9 +388,9 @@ The improvements show up more in RMSE than in MAE (`r fmt(cv_table[Model == "IDW
 
 **Consistency across stations.** Pooled numbers can hide where a gain comes from. Comparing errors station by station on the held-out folds: random forest beats IDW at `r pct(share_rf_beats_idw)` of development stations, and gradient boosting at only `r pct(share_gb_beats_idw)`. Boosting even beats the forest at only `r pct(share_gb_beats_rf)` of stations despite its lower pooled RMSE. Boosting's advantage therefore comes from avoiding a few *very large* errors at a minority of stations, not from being better everywhere.
 
-**Tuning.** Both ensembles are fairly flat across their grids (the forest's configurations differ by less than `r fmt(diff(range(rf_grid$cv_rmse)))` hPa), which suggests there is only limited structure for extra flexibility to find. Shallow boosting trees (depth 3) did worst, so some interactions do matter. The selected boosting model used `r fmt(gb_best$n_rounds, 0)` of the maximum `r fmt(GB_MAX_ROUNDS, 0)` rounds, meaning the cap was nearly binding and a few more rounds might have helped slightly. I note this as a limitation rather than changing the setup after seeing test results.
+**Tuning.** Both ensembles are fairly flat across their grids (the forest's configurations differ by less than `r fmt(diff(range(rf_grid$cv_rmse)))` hPa), which suggests there is only limited structure for extra flexibility to find. Shallow boosting trees (depth 3) did worst, so some interactions do matter. The selected boosting model used `r fmt(gb_best$n_rounds, 0)` of the maximum `r fmt(GB_MAX_ROUNDS, 0)` rounds, meaning the cap was nearly binding and a few more rounds might have helped slightly. We note this as a limitation rather than changing the setup after seeing test results.
 
-**Selection.** My rule, fixed in advance, was to select the model with the lowest station-grouped CV RMSE: **gradient boosting** (`r sprintf("max_depth = %d, min_child_weight = %d, %d rounds", gb_best$max_depth, gb_best$min_child_weight, gb_best$n_rounds)`). The margin over the random forest is small (`r fmt(cv_rmse_of[["Random forest"]] - cv_rmse_of[["Gradient boosting"]])` hPa), and the forest is the simpler ensemble to tune, so I treat the two as close competitors. All CV numbers are model-*selection* estimates and are somewhat optimistic for the winner, because the best of several configurations was picked using the same folds.
+**Selection.** Our rule, fixed in advance, was to select the model with the lowest station-grouped CV RMSE: **gradient boosting** (`r sprintf("max_depth = %d, min_child_weight = %d, %d rounds", gb_best$max_depth, gb_best$min_child_weight, gb_best$n_rounds)`). The margin over the random forest is small (`r fmt(cv_rmse_of[["Random forest"]] - cv_rmse_of[["Gradient boosting"]])` hPa), and the forest is the simpler ensemble to tune, so we treat the two as close competitors. All CV numbers are model-*selection* estimates and are somewhat optimistic for the winner, because the best of several configurations was picked using the same folds.
 
 ## 8. Final evaluation on unseen data
 
@@ -544,7 +546,7 @@ ggplot(calib, aes(pred, obs)) + geom_abline(linetype = 2, color = "grey50") +
   labs(x = "Mean predicted (hPa)", y = "Mean observed (hPa)")
 ```
 
-**Prediction intervals.** A gap-filled value is more useful with an honest range. I build **split-conformal 90% prediction intervals**. The out-of-fold residuals of the selected model from the development CV were each computed at a station the model had not seen, so they are an honest sample of new-station errors. Their 90th percentile *q* is the interval half-width: estimate ± *q*. If the test stations resemble the development stations, about 90% of test observations should fall inside. I also check whether coverage holds **station by station**, which a single overall number can hide.
+**Prediction intervals.** A gap-filled value is more useful with an honest range. We build **split-conformal 90% prediction intervals**. The out-of-fold residuals of the selected model from the development CV were each computed at a station the model had not seen, so they are an honest sample of new-station errors. Their 90th percentile *q* is the interval half-width: estimate ± *q*. If the test stations resemble the development stations, about 90% of test observations should fall inside. We also check whether coverage holds **station by station**, which a single overall number can hide.
 
 ```{r}
 #| label: conformal
@@ -646,9 +648,9 @@ dep_rmse <- sqrt(sum(dep_w[as.character(band_mse$dist_band)] * band_mse$mse))
 
 **Do the evaluated stations represent the stations that need estimates?** Not entirely (table above). The stations that never report SLP are **farther from the reporting network** (median `r fmt(cmp$nn[3], 0)` km vs `r fmt(cmp$nn[2], 0)` km for the test stations) and rarely at high elevation. Re-weighting the test error by their distance distribution suggests an expected RMSE of about **`r fmt(dep_rmse)` hPa** at those stations, `r if (dep_rmse > sel$RMSE * 1.05) "worse than" else "similar to"` the headline test number. Distance is not the only difference, though. These stations may differ in ways the evaluation cannot see: they may be smaller airports with different equipment, maintenance or siting. This is selection bias in the evaluation: the stations we can evaluate (those with a barometer) are not a random sample of the stations we want to fill in, so the test error is an optimistic guide for them.
 
-**Network density.** My network contains only `r length(rep_stations)` reporting stations, a random sample. In real use, all reporting stations (several hundred in the U.S. alone) would be available as neighbors, so both interpolation and the correction would likely do better than shown here. In that sense these results are conservative.
+**Network density.** Our network contains only `r length(rep_stations)` reporting stations, a random sample. In real use, all reporting stations (several hundred in the U.S. alone) would be available as neighbors, so both interpolation and the correction would likely do better than shown here. In that sense these results are conservative.
 
-**Time coverage and distribution shift.** The data cover only January–August 2025. Autumn storms and the peak of hurricane season (September–October) are missing, and errors are largest in the stormy months. Instruments, station networks and reduction practices change over time, so the model would need re-evaluation and retraining on new data rather than being trusted indefinitely. My first design also showed directly how fragile seasonal relationships are when the training period does not cover the season being predicted.
+**Time coverage and distribution shift.** The data cover only January–August 2025. Autumn storms and the peak of hurricane season (September–October) are missing, and errors are largest in the stormy months. Instruments, station networks and reduction practices change over time, so the model would need re-evaluation and retraining on new data rather than being trusted indefinitely. Our first design also showed directly how fragile seasonal relationships are when the training period does not cover the season being predicted.
 
 **Missing predictors and better alternatives.** Terrain detail, satellite data or numerical weather prediction analyses (e.g. ERA5 reanalysis) would almost certainly beat a station-only model. Operational meteorology blends observations with such model fields. This project measures what can be done from the station network alone.
 
@@ -658,25 +660,25 @@ dep_rmse <- sqrt(sum(dep_w[as.character(band_mse$dist_band)] * band_mse$mse))
 - **Aviation.** The accuracy (about 2 hPa) is not adequate for aviation altimeter settings. Using these estimates there could be dangerous.
 - **Uneven accuracy (a fairness analogue).** Performance is uneven by place: remote, rural and mountain communities, which already have sparser observing networks, get the least accurate estimates. A gap-filled data product would be systematically less reliable for them.
 
-**Recommendation.** I would use these predictions **only to fill gaps in historical or climate-monitoring records**, flagged as estimates, with station-aware uncertainty intervals, and preferably only at low-elevation stations within about 200 km of a reporting station. Within that use, I recommend **plain IDW interpolation** as the estimator. On new stations the gradient-boosting correction was not reliably better, and IDW is simpler, transparent, and has no fitted model that can go stale. The correction model is worth revisiting with a denser network and several years of data, where station-grouped validation could show whether its development gains really transfer. I would **not** use the predictions for aviation, for high-elevation stations, or for measuring the intensity of extreme storms.
+**Recommendation.** We would use these predictions **only to fill gaps in historical or climate-monitoring records**, flagged as estimates, with station-aware uncertainty intervals, and preferably only at low-elevation stations within about 200 km of a reporting station. Within that use, we recommend **plain IDW interpolation** as the estimator. On new stations the gradient-boosting correction was not reliably better, and IDW is simpler, transparent, and has no fitted model that can go stale. The correction model is worth revisiting with a denser network and several years of data, where station-grouped validation could show whether its development gains really transfer. We would **not** use the predictions for aviation, for high-elevation stations, or for measuring the intensity of extreme storms.
 
 ## 12. Brief conclusion
 
-Sea-level pressure at a station without a barometer reading can be estimated to within about `r fmt(sel$RMSE, 1)` hPa (RMSE) on stations never seen before, but **the information comes almost entirely from neighboring stations' pressure**, not from the station's own weather. Ridge regression, a random forest and gradient boosting all learned a correction to spatial interpolation. Station-grouped cross-validation favored boosting, but on genuinely new stations the three were practically tied and not reliably better than interpolation (`r pct(gain_test, 1)` lower RMSE, with a station-bootstrap interval that includes zero). Errors are driven by distance to the network, elevation and winter storms, and a single uncertainty band is too narrow at the hardest stations. Comparing the methods taught me when flexibility pays off: boosting and forests can only exploit structure that generalizes, and here the generalizable signal beyond interpolation was small. The careful evaluation design kept me from mistaking development-station patterns for real predictive gains.
+Sea-level pressure at a station without a barometer reading can be estimated to within about `r fmt(sel$RMSE, 1)` hPa (RMSE) on stations never seen before, but **the information comes almost entirely from neighboring stations' pressure**, not from the station's own weather. Ridge regression, a random forest and gradient boosting all learned a correction to spatial interpolation. Station-grouped cross-validation favored boosting, but on genuinely new stations the three were practically tied and not reliably better than interpolation (`r pct(gain_test, 1)` lower RMSE, with a station-bootstrap interval that includes zero). Errors are driven by distance to the network, elevation and winter storms, and a single uncertainty band is too narrow at the hardest stations. Comparing the methods taught us when flexibility pays off: boosting and forests can only exploit structure that generalizes, and here the generalizable signal beyond interpolation was small. The careful evaluation design kept us from mistaking development-station patterns for real predictive gains.
 
 ## How I Would Explain This Project in an Interview
 
-"About 40% of hourly weather reports from U.S. airport stations are missing sea-level pressure, which is a key variable for weather maps and storm tracking. I asked: can we fill those gaps from information that *is* available at that hour, namely the station's own weather report and the pressure reported by nearby stations?
+"About 40% of hourly weather reports from U.S. airport stations are missing sea-level pressure, which is a key variable for weather maps and storm tracking. We asked: can we fill those gaps from information that *is* available at that hour, namely the station's own weather report and the pressure reported by nearby stations?
 
-I used NOAA's public hourly weather archive for 2025, about 230 randomly sampled airports. The key design decision was evaluating on **stations the model had never seen**, because that is the real use case. I tuned models with cross-validation grouped by station, rebuilt the neighbor features inside each fold to avoid leakage, and kept a completely separate random set of stations for a one-time final test.
+We used NOAA's public hourly weather archive for 2025, about 230 randomly sampled airports. The key design decision was evaluating on **stations the model had never seen**, because that is the real use case. We tuned models with cross-validation grouped by station, rebuilt the neighbor features inside each fold to avoid leakage, and kept a completely separate random set of stations for a one-time final test.
 
 The baseline was plain spatial interpolation from the five nearest stations. Ridge regression, a random forest and gradient boosting each learned a correction to that interpolation. Boosting won in cross-validation, but on the new test stations all three were nearly tied, with an RMSE of about 2 hPa, and not reliably better than plain interpolation. The error analysis showed why: errors depend mostly on how far the nearest reporting station is and on elevation, and some stations have systematic offsets that a model can't learn without seeing them.
 
-So I recommended the simpler method: interpolation with clearly flagged, station-aware uncertainty intervals for filling historical records, and no safety-critical uses like aviation. The biggest lesson was how easily a promising validation gain shrinks on truly new data."
+So we recommended the simpler method: interpolation with clearly flagged, station-aware uncertainty intervals for filling historical records, and no safety-critical uses like aviation. The biggest lesson was how easily a promising validation gain shrinks on truly new data."
 
 ## AI use disclosure
 
-<!-- Write your AI-use disclosure here. -->
+AI tools were used to iterate on ideas while we were deciding on the technical stack for this project.
 
 ## References
 
@@ -693,16 +695,24 @@ So I recommended the simpler method: interpolation with clearly flagged, station
 
 ## Appendix: reproducibility
 
-The analysis runs from start to finish:
+The analysis runs from start to finish. Starting from an empty folder:
 
-1. `Rscript R/01_download_data.R` downloads and parses the NOAA data into `data/noaa_conus_2025_dev.csv.gz` and `data/noaa_conus_2025_test.csv.gz`. Both files are included in the repository, so this step is optional.
-2. `quarto render DA352_FinalProject.qmd` runs every chunk and produces `DA352_FinalProject.html` (about 10 minutes on a laptop). Chunks can also be run one at a time in RStudio or VS Code.
+1. Install R (4.3 or newer), Quarto and git, then download the project and its R packages:
 
-All randomness (station sampling, CV folds, forests and boosting) is seeded with 352.
+    ```bash
+    git clone https://github.com/manuhalapeth/DA352_FinalProject.git
+    cd DA352_FinalProject
+    Rscript -e 'install.packages(c("data.table", "ggplot2", "patchwork", "glmnet", "ranger", "xgboost", "maps", "knitr", "rmarkdown", "curl"), repos = "https://cloud.r-project.org")'
+    ```
+
+2. `quarto render DA352_FinalProject.qmd` runs every chunk and produces `DA352_FinalProject.html` (about 10 minutes on a laptop). Without Quarto, `rmarkdown::render("DA352_FinalProject.qmd")` does the same if pandoc is installed. Chunks can also be run one at a time in RStudio or VS Code, from the project folder.
+3. Optional: `Rscript R/01_download_data.R` rebuilds `data/noaa_conus_2025_dev.csv.gz` and `data/noaa_conus_2025_test.csv.gz` from NOAA (about 1.2 GB of downloads). Both files are included in the repository, so this step is not needed. The script samples stations from NOAA's current station list, so if NOAA changes that list a rebuild can differ; the committed files are the exact data behind this report.
+
+All randomness (station sampling, CV folds, forests and boosting) is seeded with 352. The versions used for this report:
 
 ```{r}
 #| label: session
 #| code-fold: false
 R.version.string
-sapply(c("data.table", "ggplot2", "glmnet", "ranger", "xgboost"), function(p) as.character(packageVersion(p)))
+sapply(c("data.table", "ggplot2", "patchwork", "glmnet", "ranger", "xgboost", "maps", "knitr", "rmarkdown"), function(p) as.character(packageVersion(p)))
 ```

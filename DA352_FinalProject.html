@@ -9,7 +9,8 @@
 <meta http-equiv="X-UA-Compatible" content="IE=EDGE" />
 
 
-<meta name="author" content="Manu Halapeth" />
+<meta name="author" content="Manu" />
+<meta name="author" content="Lorenzo" />
 
 
 <title>Filling the Gaps in Barometric Data: Predicting Sea-Level Pressure at U.S. Airport Weather Stations</title>
@@ -440,7 +441,8 @@ display: none;
 <h1 class="title toc-ignore">Filling the Gaps in Barometric Data:
 Predicting Sea-Level Pressure at U.S. Airport Weather Stations</h1>
 <h3 class="subtitle">DA 352 Final Project</h3>
-<h4 class="author">Manu Halapeth</h4>
+<h4 class="author">Manu</h4>
+<h4 class="author">Lorenzo</h4>
 <h4 class="date">December 2026</h4>
 
 </div>
@@ -522,16 +524,16 @@ stations &lt;- station_table(raw)</code></pre>
 <h2>1. Prediction problem and motivation</h2>
 <p><strong>Using the weather report issued at a U.S. airport weather
 station in a given hour, together with the pressure reported at the same
-hour by other nearby stations, I want to predict that station’s
+hour by other nearby stations, we want to predict that station’s
 sea-level pressure for that hour.</strong></p>
 <p>Sea-level pressure (SLP) is the backbone of weather analysis: weather
 maps are drawn as lines of equal SLP, low-pressure centers mark storms,
 and pressure differences drive the wind. Yet SLP is surprisingly often
-missing. In the 2025 hourly records I collected for 149 randomly sampled
-airport stations in the contiguous U.S., <strong>41% of station-hours
-have no SLP</strong>, and <strong>61 of the 149 stations (41%) almost
-never report it</strong>, even though they report temperature, humidity,
-wind, visibility and clouds every hour.</p>
+missing. In the 2025 hourly records we collected for 149 randomly
+sampled airport stations in the contiguous U.S., <strong>41% of
+station-hours have no SLP</strong>, and <strong>61 of the 149 stations
+(41%) almost never report it</strong>, even though they report
+temperature, humidity, wind, visibility and clouds every hour.</p>
 <p>A reliable estimate would be useful for (i) <strong>filling
 gaps</strong> in historical climate records, (ii) giving forecasters and
 researchers an approximate pressure at stations that do not report one,
@@ -612,10 +614,11 @@ data sets).</strong> ISD encodes missing values with sentinel codes
 (e.g. <code>99999</code>) and attaches a quality flag to every value.
 Sentinels become <code>NA</code>, and values flagged as <em>suspect</em>
 or <em>erroneous</em> (flags 2, 3, 6, 7) are also set to
-<code>NA</code>. I keep only routine hourly airport reports (METAR, type
-FM-15), one per station-hour, and use the four main synoptic hours (00,
-06, 12 and 18 UTC). Consecutive hours at a station are nearly identical,
-so the extra hours add computation but little information.</p>
+<code>NA</code>. We keep only routine hourly airport reports (METAR,
+type FM-15), one per station-hour, and use the four main synoptic hours
+(00, 06, 12 and 18 UTC). Consecutive hours at a station are nearly
+identical, so the extra hours add computation but little
+information.</p>
 <p><strong>Predictive framing.</strong></p>
 <ul>
 <li><strong>Unit of prediction:</strong> one station at one synoptic
@@ -744,16 +747,16 @@ structures, and the number of boosting rounds.</li>
 training stations.</li>
 <li>No station-level summaries of the target are used as features.</li>
 </ol>
-<p><strong>A note on an earlier design (for transparency).</strong> My
+<p><strong>A note on an earlier design (for transparency).</strong> Our
 first design held out stations <em>and</em> time: train on January–June,
 test on July–August, using only the station’s own report (no neighbor
 pressures, no day of year). On its test data, every model was worse than
 predicting the average. The models had learned mostly from winter data
 that cold air goes with high pressure, and that relationship does not
-carry over to summer. That result led me to two changes. First, I
+carry over to summer. That result led us to two changes. First, we
 reframed the problem around how SLP would actually be filled in:
-neighbors’ same-hour pressures are available. Second, because I had
-looked at that test set, I discarded it and <strong>drew a completely
+neighbors’ same-hour pressures are available. Second, because we had
+looked at that test set, we discarded it and <strong>drew a completely
 new set of test stations</strong> for the final evaluation reported
 here.</p>
 <pre class="r"><code>K &lt;- 5
@@ -796,7 +799,7 @@ SLP are read for this map. None of their observations are used before
 Section 8.)</p>
 <p><strong>Metric.</strong> The main metric is <strong>root mean squared
 error (RMSE, in hPa)</strong>. It weights large misses heavily, and
-large misses (around strong storms) are the ones that matter most. I
+large misses (around strong storms) are the ones that matter most. We
 also report <strong>mean absolute error (MAE)</strong>, the typical
 miss, and <strong>R²</strong>, the share of variance explained. For
 scale, weather maps draw isobars every 4 hPa, the WMO considers about
@@ -805,7 +808,7 @@ altimeter settings need accuracy better than 1 hPa.</p>
 </div>
 <div id="baseline" class="section level2">
 <h2>4. Baseline</h2>
-<p>A model only earns its complexity if it beats simple rules. I use
+<p>A model only earns its complexity if it beats simple rules. We use
 three baselines:</p>
 <ol style="list-style-type: decimal">
 <li><strong>Overall mean:</strong> predict the average training SLP for
@@ -835,7 +838,7 @@ interpolated value that is itself extreme.</p>
 <div id="primary-modeling-approach" class="section level2">
 <h2>5. Primary modeling approach</h2>
 <p><strong>Linear benchmark: ridge regression.</strong> Before the tree
-ensembles, I fit a ridge regression to the same target. Ridge is a
+ensembles, we fit a ridge regression to the same target. Ridge is a
 linear model with an L2 penalty that shrinks coefficients toward zero.
 It suits these features because several are strongly correlated
 (temperature, dew point and dew-point depression; the neighbor
@@ -870,7 +873,7 @@ stations resemble the training stations. Its predictions are averages of
 training targets, so it shrinks unusual corrections toward the middle
 and cannot extrapolate. It is also harder to interpret than a linear
 model.</p>
-<p><em>Tuning.</em> I tune <code>mtry</code> (features tried per split;
+<p><em>Tuning.</em> We tune <code>mtry</code> (features tried per split;
 smaller values decorrelate the trees) and <code>min.node.size</code>
 (minimum leaf size; larger values smooth the predictions), using 300
 trees.</p>
@@ -906,7 +909,7 @@ signal in the station’s own report is coarse and noisy, a forest’s
 averaging should be hard to beat. If there is subtle, structured signal
 (e.g. specific temperature–elevation interactions), boosting’s
 sequential error-correction should find more of it.</p>
-<p><em>Tuning.</em> I tune tree depth (<code>max_depth</code>, i.e. how
+<p><em>Tuning.</em> We tune tree depth (<code>max_depth</code>, i.e. how
 many features each tree can combine in an interaction) and
 <code>min_child_weight</code> (minimum leaf size), with learning rate
 0.05 and 80% row and column subsampling. The number of rounds (up to
@@ -1064,13 +1067,13 @@ suggests there is only limited structure for extra flexibility to find.
 Shallow boosting trees (depth 3) did worst, so some interactions do
 matter. The selected boosting model used 1,490 of the maximum 1,500
 rounds, meaning the cap was nearly binding and a few more rounds might
-have helped slightly. I note this as a limitation rather than changing
+have helped slightly. We note this as a limitation rather than changing
 the setup after seeing test results.</p>
-<p><strong>Selection.</strong> My rule, fixed in advance, was to select
+<p><strong>Selection.</strong> Our rule, fixed in advance, was to select
 the model with the lowest station-grouped CV RMSE: <strong>gradient
 boosting</strong> (max_depth = 6, min_child_weight = 50, 1490 rounds).
 The margin over the random forest is small (0.07 hPa), and the forest is
-the simpler ensemble to tune, so I treat the two as close competitors.
+the simpler ensemble to tune, so we treat the two as close competitors.
 All CV numbers are model-<em>selection</em> estimates and are somewhat
 optimistic for the winner, because the best of several configurations
 was picked using the same folds.</p>
@@ -1528,13 +1531,13 @@ right on average.
 </p>
 </div>
 <p><strong>Prediction intervals.</strong> A gap-filled value is more
-useful with an honest range. I build <strong>split-conformal 90%
+useful with an honest range. We build <strong>split-conformal 90%
 prediction intervals</strong>. The out-of-fold residuals of the selected
 model from the development CV were each computed at a station the model
 had not seen, so they are an honest sample of new-station errors. Their
 90th percentile <em>q</em> is the interval half-width: estimate ±
 <em>q</em>. If the test stations resemble the development stations,
-about 90% of test observations should fall inside. I also check whether
+about 90% of test observations should fall inside. We also check whether
 coverage holds <strong>station by station</strong>, which a single
 overall number can hide.</p>
 <pre class="r"><code>oof_abs &lt;- abs(valid_y - oof[[best_model]])
@@ -1762,7 +1765,7 @@ maintenance or siting. This is selection bias in the evaluation: the
 stations we can evaluate (those with a barometer) are not a random
 sample of the stations we want to fill in, so the test error is an
 optimistic guide for them.</p>
-<p><strong>Network density.</strong> My network contains only 85
+<p><strong>Network density.</strong> Our network contains only 85
 reporting stations, a random sample. In real use, all reporting stations
 (several hundred in the U.S. alone) would be available as neighbors, so
 both interpolation and the correction would likely do better than shown
@@ -1772,9 +1775,9 @@ only January–August 2025. Autumn storms and the peak of hurricane season
 (September–October) are missing, and errors are largest in the stormy
 months. Instruments, station networks and reduction practices change
 over time, so the model would need re-evaluation and retraining on new
-data rather than being trusted indefinitely. My first design also showed
-directly how fragile seasonal relationships are when the training period
-does not cover the season being predicted.</p>
+data rather than being trusted indefinitely. Our first design also
+showed directly how fragile seasonal relationships are when the training
+period does not cover the season being predicted.</p>
 <p><strong>Missing predictors and better alternatives.</strong> Terrain
 detail, satellite data or numerical weather prediction analyses
 (e.g. ERA5 reanalysis) would almost certainly beat a station-only model.
@@ -1797,17 +1800,17 @@ already have sparser observing networks, get the least accurate
 estimates. A gap-filled data product would be systematically less
 reliable for them.</li>
 </ul>
-<p><strong>Recommendation.</strong> I would use these predictions
+<p><strong>Recommendation.</strong> We would use these predictions
 <strong>only to fill gaps in historical or climate-monitoring
 records</strong>, flagged as estimates, with station-aware uncertainty
 intervals, and preferably only at low-elevation stations within about
-200 km of a reporting station. Within that use, I recommend
+200 km of a reporting station. Within that use, we recommend
 <strong>plain IDW interpolation</strong> as the estimator. On new
 stations the gradient-boosting correction was not reliably better, and
 IDW is simpler, transparent, and has no fitted model that can go stale.
 The correction model is worth revisiting with a denser network and
 several years of data, where station-grouped validation could show
-whether its development gains really transfer. I would
+whether its development gains really transfer. We would
 <strong>not</strong> use the predictions for aviation, for
 high-elevation stations, or for measuring the intensity of extreme
 storms.</p>
@@ -1825,23 +1828,23 @@ practically tied and not reliably better than interpolation (2.4% lower
 RMSE, with a station-bootstrap interval that includes zero). Errors are
 driven by distance to the network, elevation and winter storms, and a
 single uncertainty band is too narrow at the hardest stations. Comparing
-the methods taught me when flexibility pays off: boosting and forests
+the methods taught us when flexibility pays off: boosting and forests
 can only exploit structure that generalizes, and here the generalizable
 signal beyond interpolation was small. The careful evaluation design
-kept me from mistaking development-station patterns for real predictive
+kept us from mistaking development-station patterns for real predictive
 gains.</p>
 </div>
 <div id="how-i-would-explain-this-project-in-an-interview" class="section level2">
 <h2>How I Would Explain This Project in an Interview</h2>
 <p>“About 40% of hourly weather reports from U.S. airport stations are
 missing sea-level pressure, which is a key variable for weather maps and
-storm tracking. I asked: can we fill those gaps from information that
+storm tracking. We asked: can we fill those gaps from information that
 <em>is</em> available at that hour, namely the station’s own weather
 report and the pressure reported by nearby stations?</p>
-<p>I used NOAA’s public hourly weather archive for 2025, about 230
+<p>We used NOAA’s public hourly weather archive for 2025, about 230
 randomly sampled airports. The key design decision was evaluating on
 <strong>stations the model had never seen</strong>, because that is the
-real use case. I tuned models with cross-validation grouped by station,
+real use case. We tuned models with cross-validation grouped by station,
 rebuilt the neighbor features inside each fold to avoid leakage, and
 kept a completely separate random set of stations for a one-time final
 test.</p>
@@ -1854,7 +1857,7 @@ interpolation. The error analysis showed why: errors depend mostly on
 how far the nearest reporting station is and on elevation, and some
 stations have systematic offsets that a model can’t learn without seeing
 them.</p>
-<p>So I recommended the simpler method: interpolation with clearly
+<p>So we recommended the simpler method: interpolation with clearly
 flagged, station-aware uncertainty intervals for filling historical
 records, and no safety-critical uses like aviation. The biggest lesson
 was how easily a promising validation gain shrinks on truly new
@@ -1862,7 +1865,8 @@ data.”</p>
 </div>
 <div id="ai-use-disclosure" class="section level2">
 <h2>AI use disclosure</h2>
-<!-- Write your AI-use disclosure here. -->
+<p>AI tools were used to iterate on ideas while we were deciding on the
+technical stack for this project.</p>
 </div>
 <div id="references" class="section level2">
 <h2>References</h2>
@@ -1896,24 +1900,37 @@ Learning</em>, 16(4), 494–591.</li>
 </div>
 <div id="appendix-reproducibility" class="section level2">
 <h2>Appendix: reproducibility</h2>
-<p>The analysis runs from start to finish:</p>
+<p>The analysis runs from start to finish. Starting from an empty
+folder:</p>
 <ol style="list-style-type: decimal">
-<li><code>Rscript R/01_download_data.R</code> downloads and parses the
-NOAA data into <code>data/noaa_conus_2025_dev.csv.gz</code> and
-<code>data/noaa_conus_2025_test.csv.gz</code>. Both files are included
-in the repository, so this step is optional.</li>
-<li><code>quarto render DA352_FinalProject.qmd</code> runs every chunk
-and produces <code>DA352_FinalProject.html</code> (about 10 minutes on a
-laptop). Chunks can also be run one at a time in RStudio or VS
-Code.</li>
+<li><p>Install R (4.3 or newer), Quarto and git, then download the
+project and its R packages:</p>
+<pre class="bash"><code>git clone https://github.com/manuhalapeth/DA352_FinalProject.git
+cd DA352_FinalProject
+Rscript -e &#39;install.packages(c(&quot;data.table&quot;, &quot;ggplot2&quot;, &quot;patchwork&quot;, &quot;glmnet&quot;, &quot;ranger&quot;, &quot;xgboost&quot;, &quot;maps&quot;, &quot;knitr&quot;, &quot;rmarkdown&quot;, &quot;curl&quot;), repos = &quot;https://cloud.r-project.org&quot;)&#39;</code></pre></li>
+<li><p><code>quarto render DA352_FinalProject.qmd</code> runs every
+chunk and produces <code>DA352_FinalProject.html</code> (about 10
+minutes on a laptop). Without Quarto,
+<code>rmarkdown::render(&quot;DA352_FinalProject.qmd&quot;)</code> does the same
+if pandoc is installed. Chunks can also be run one at a time in RStudio
+or VS Code, from the project folder.</p></li>
+<li><p>Optional: <code>Rscript R/01_download_data.R</code> rebuilds
+<code>data/noaa_conus_2025_dev.csv.gz</code> and
+<code>data/noaa_conus_2025_test.csv.gz</code> from NOAA (about 1.1 GB of
+downloads). Both files are included in the repository, so this step is
+not needed. The script samples stations from NOAA’s current station
+list, so if NOAA changes that list a rebuild can differ; the committed
+files are the exact data behind this report.</p></li>
 </ol>
 <p>All randomness (station sampling, CV folds, forests and boosting) is
-seeded with 352.</p>
+seeded with 352. The versions used for this report:</p>
 <pre class="r"><code>R.version.string</code></pre>
 <pre><code>## [1] &quot;R version 4.6.1 (2026-06-24)&quot;</code></pre>
-<pre class="r"><code>sapply(c(&quot;data.table&quot;, &quot;ggplot2&quot;, &quot;glmnet&quot;, &quot;ranger&quot;, &quot;xgboost&quot;), function(p) as.character(packageVersion(p)))</code></pre>
-<pre><code>## data.table    ggplot2     glmnet     ranger    xgboost 
-## &quot;1.18.6.1&quot;    &quot;4.0.3&quot;      &quot;5.2&quot;   &quot;0.18.0&quot;  &quot;3.2.1.1&quot;</code></pre>
+<pre class="r"><code>sapply(c(&quot;data.table&quot;, &quot;ggplot2&quot;, &quot;patchwork&quot;, &quot;glmnet&quot;, &quot;ranger&quot;, &quot;xgboost&quot;, &quot;maps&quot;, &quot;knitr&quot;, &quot;rmarkdown&quot;), function(p) as.character(packageVersion(p)))</code></pre>
+<pre><code>## data.table    ggplot2  patchwork     glmnet     ranger    xgboost       maps 
+## &quot;1.18.6.1&quot;    &quot;4.0.3&quot;    &quot;1.3.2&quot;      &quot;5.2&quot;   &quot;0.18.0&quot;  &quot;3.2.1.1&quot;    &quot;3.4.4&quot; 
+##      knitr  rmarkdown 
+##     &quot;1.51&quot;     &quot;2.32&quot;</code></pre>
 </div>
 
 

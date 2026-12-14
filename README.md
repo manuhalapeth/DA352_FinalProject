@@ -86,7 +86,7 @@ All randomness (station sampling, CV folds, forests and boosting) is seeded with
 Rscript R/01_download_data.R
 ```
 
-This downloads the station list and the 230 stations' 2025 files from NOAA (about 1.1 GB, cached in `data/raw/`, which git ignores), then rewrites both `data/*.csv.gz` files. It takes about 10 minutes and needs the `curl` package. The script samples stations from NOAA's current `isd-history.csv`; if NOAA has changed that list since the data were built, the sample, and so the results, can differ. The committed data files are the exact snapshot behind the report.
+This downloads the station list and the 230 stations' 2025 files from NOAA (about 1.1 GB, cached in `data/raw/`, which git ignores), then rewrites both `data/*.csv.gz` files. It takes about 10 minutes and needs the `curl` package. The script samples stations from NOAA's current `isd-history.csv`; if NOAA has changed that list since the data were built, the sample, and so the results, can differ. The committed data files are the exact snapshot behind the report. A rebuild from a clean folder on 2026-12-14 reproduced both files exactly.
 
 ## Main results (separately sampled test stations)
 
